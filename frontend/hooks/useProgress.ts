@@ -19,7 +19,44 @@ interface ProgressState {
   loadError: string | null;
 }
 
-export function useProgress(projectSlug: string, enabled = true) {
+interface GuestProgressSnapshot {
+  currentPhaseIndex: number;
+  completed: string[];
+  completedTasks: Record<string, string[]>;
+}
+
+function guestProgressKey(projectSlug: string) {
+  return `buildscape:guest-progress:v1:${projectSlug}`;
+}
+
+function readGuestProgress(projectSlug: string): GuestProgressSnapshot {
+  const initial = { currentPhaseIndex: 0, completed: [], completedTasks: {} };
+  try {
+    const stored = localStorage.getItem(guestProgressKey(projectSlug));
+    if (!stored) return initial;
+    const value = JSON.parse(stored) as Partial<GuestProgressSnapshot>;
+    const completedTasks = value.completedTasks && typeof value.completedTasks === "object"
+      ? Object.fromEntries(Object.entries(value.completedTasks).filter(([, ids]) => Array.isArray(ids)).map(([id, ids]) => [id, (ids as unknown[]).filter((taskId): taskId is string => typeof taskId === "string")]))
+      : {};
+    return {
+      currentPhaseIndex: Number.isInteger(value.currentPhaseIndex) && Number(value.currentPhaseIndex) >= 0 ? Number(value.currentPhaseIndex) : 0,
+      completed: Array.isArray(value.completed) ? value.completed.filter((id): id is string => typeof id === "string") : [],
+      completedTasks,
+    };
+  } catch {
+    return initial;
+  }
+}
+
+function writeGuestProgress(projectSlug: string, value: GuestProgressSnapshot) {
+  try {
+    localStorage.setItem(guestProgressKey(projectSlug), JSON.stringify(value));
+  } catch {
+    // Guest progress is a convenience. Keep the workspace usable if storage is disabled or full.
+  }
+}
+
+export function useProgress(projectSlug: string, enabled = true, guestPreview = false) {
   const { user, isLoading: authLoading } = useAuth();
 
   const [state, setState] = useState<ProgressState>({
@@ -41,7 +78,7 @@ export function useProgress(projectSlug: string, enabled = true) {
   const phaseToggleInFlight = useRef(false);
 
   const fetchDbProgress = useCallback(async () => {
-    if (!user || !enabled) return;
+    if (!user || !enabled || guestPreview) return;
     const ownerId = user.id || null;
     const requestId = ++requestVersion.current;
 
@@ -79,17 +116,40 @@ export function useProgress(projectSlug: string, enabled = true) {
         loadError: error instanceof Error ? error.message : "Could not load enrollment status.",
       });
     }
-  }, [projectSlug, user, enabled]);
+  }, [projectSlug, user, enabled, guestPreview]);
 
   useEffect(() => {
+    if (authLoading || !enabled) return;
+    if (guestPreview) {
+      const snapshot = readGuestProgress(projectSlug);
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setState({
+          ownerId: "guest",
+          enrolled: true,
+          currentPhaseIndex: snapshot.currentPhaseIndex,
+          completed: snapshot.completed,
+          completedTasks: snapshot.completedTasks,
+          isVerified: false,
+          verifiedAt: null,
+          certificateId: null,
+          githubRepoUrl: null,
+          liveDemoUrl: null,
+          hydrated: true,
+          loadError: null,
+        });
+      });
+      return () => { cancelled = true; };
+    }
     // Refresh after authentication changes; state updates follow the network response.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!authLoading) void fetchDbProgress();
-  }, [authLoading, fetchDbProgress]);
+    void fetchDbProgress();
+  }, [authLoading, fetchDbProgress, enabled, guestPreview, projectSlug]);
 
   const togglePhase = useCallback(
     async (phaseId: string, phaseTaskIds?: string[]) => {
-      if (!user || phaseToggleInFlight.current) return false;
+      if ((!user && !guestPreview) || phaseToggleInFlight.current) return false;
       phaseToggleInFlight.current = true;
       const requestId = ++requestVersion.current;
 
@@ -113,6 +173,19 @@ export function useProgress(projectSlug: string, enabled = true) {
           : prev.completedTasks,
       }));
 
+      if (guestPreview) {
+        const nextTasks = isNowCompleting && phaseTaskIds?.length
+          ? { ...state.completedTasks, [phaseId]: Array.from(new Set([...(state.completedTasks[phaseId] || []), ...phaseTaskIds])) }
+          : state.completedTasks;
+        writeGuestProgress(projectSlug, {
+          currentPhaseIndex: state.currentPhaseIndex,
+          completed: updated,
+          completedTasks: nextTasks,
+        });
+        phaseToggleInFlight.current = false;
+        return true;
+      }
+
       try {
         if (isNowCompleting) {
           await api.completePhase(projectSlug, phaseId);
@@ -125,7 +198,7 @@ export function useProgress(projectSlug: string, enabled = true) {
           const fresh = await api.getProgress(projectSlug);
           if (requestId === requestVersion.current) {
             setState({
-              ownerId: user.id || null,
+              ownerId: user?.id || null,
               enrolled: fresh.enrolled,
               currentPhaseIndex: fresh.currentPhaseIndex,
               completed: fresh.completedPhases.map((p) => p.phaseId),
@@ -161,7 +234,7 @@ export function useProgress(projectSlug: string, enabled = true) {
         phaseToggleInFlight.current = false;
       }
     },
-    [state.completed, state.completedTasks, user, projectSlug]
+    [state.completed, state.completedTasks, state.currentPhaseIndex, user, projectSlug, guestPreview]
   );
 
   const isCompleted = useCallback(
@@ -179,7 +252,7 @@ export function useProgress(projectSlug: string, enabled = true) {
 
   const toggleTask = useCallback(
     async (phaseId: string, taskId: string, allPhaseTaskIds?: string[]) => {
-      if (!user) return false;
+      if (!user && !guestPreview) return false;
       const currentTasks = state.completedTasks[phaseId] || [];
       const isNowCompleting = !currentTasks.includes(taskId);
 
@@ -205,6 +278,15 @@ export function useProgress(projectSlug: string, enabled = true) {
           [phaseId]: updatedTasks,
         },
       }));
+
+      if (guestPreview) {
+        writeGuestProgress(projectSlug, {
+          currentPhaseIndex: state.currentPhaseIndex,
+          completed: shouldAutoMarkPhase ? [...previousCompleted, phaseId] : previousCompleted,
+          completedTasks: { ...state.completedTasks, [phaseId]: updatedTasks },
+        });
+        return true;
+      }
 
       try {
         const res = await api.toggleTaskProgress(projectSlug, phaseId, taskId, isNowCompleting);
@@ -234,7 +316,7 @@ export function useProgress(projectSlug: string, enabled = true) {
         return false;
       }
     },
-    [state.completed, state.completedTasks, user, projectSlug]
+    [state.completed, state.completedTasks, state.currentPhaseIndex, user, projectSlug, guestPreview]
   );
 
   const setVerificationSuccess = useCallback(
@@ -252,8 +334,16 @@ export function useProgress(projectSlug: string, enabled = true) {
   );
 
   const setActivePhase = useCallback((phaseId: string, index: number) => {
-    if (!user) return;
+    if (!user && !guestPreview) return;
     setState((prev) => ({ ...prev, currentPhaseIndex: index }));
+    if (guestPreview) {
+      writeGuestProgress(projectSlug, {
+        currentPhaseIndex: index,
+        completed: state.completed,
+        completedTasks: state.completedTasks,
+      });
+      return;
+    }
     // Serialize writes so a slower earlier click cannot overwrite the latest selection.
     phaseSaveQueue.current = phaseSaveQueue.current
       .catch(() => undefined)
@@ -262,9 +352,14 @@ export function useProgress(projectSlug: string, enabled = true) {
         console.error("Failed to save active phase:", err);
         void fetchDbProgress();
       });
-  }, [user, projectSlug, fetchDbProgress]);
+  }, [user, projectSlug, fetchDbProgress, guestPreview, state.completed, state.completedTasks]);
 
   const clearProgress = useCallback(async () => {
+    if (guestPreview) {
+      setState((prev) => ({ ...prev, currentPhaseIndex: 0, completed: [], completedTasks: {} }));
+      writeGuestProgress(projectSlug, { currentPhaseIndex: 0, completed: [], completedTasks: {} });
+      return true;
+    }
     if (!user || state.completed.length === 0) return false;
     try {
       await api.clearProgress(projectSlug);
@@ -274,9 +369,11 @@ export function useProgress(projectSlug: string, enabled = true) {
       console.error("Failed to reset progress in DB:", err);
       return false;
     }
-  }, [user, state.completed, projectSlug, fetchDbProgress]);
+  }, [user, state.completed, projectSlug, fetchDbProgress, guestPreview]);
 
-  const belongsToCurrentUser = state.ownerId === (user?.id ?? null);
+  const belongsToCurrentUser = guestPreview
+    ? state.ownerId === "guest"
+    : state.ownerId === (user?.id ?? null);
   return {
     enrolled: belongsToCurrentUser && state.enrolled,
     currentPhaseIndex: belongsToCurrentUser ? state.currentPhaseIndex : 0,
@@ -287,7 +384,10 @@ export function useProgress(projectSlug: string, enabled = true) {
     certificateId: belongsToCurrentUser ? state.certificateId : null,
     githubRepoUrl: belongsToCurrentUser ? state.githubRepoUrl : null,
     liveDemoUrl: belongsToCurrentUser ? state.liveDemoUrl : null,
-    hydrated: enabled && ((!authLoading && !user) || (belongsToCurrentUser && state.hydrated)),
+    hydrated: enabled && (guestPreview
+      ? belongsToCurrentUser && state.hydrated
+      : (!authLoading && !user) || (belongsToCurrentUser && state.hydrated)),
+    guestPreview,
     loadError: belongsToCurrentUser ? state.loadError : null,
     togglePhase,
     toggleTask,

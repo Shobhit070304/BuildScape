@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Navbar } from "@/components/Navbar";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { SkillsMarquee } from "@/components/landing/SkillsMarquee";
-import { StatsSection } from "@/components/landing/StatsSection";
+import { StartHereSection } from "@/components/landing/StartHereSection";
 import { FeaturedProjectsSection } from "@/components/landing/FeaturedProjectsSection";
 import { HowItWorksSection } from "@/components/landing/HowItWorksSection";
 import { CurriculumMatrixSection } from "@/components/landing/CurriculumMatrixSection";
@@ -60,7 +60,7 @@ export default function HomePage() {
         <SkillsMarquee />
 
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
-          <StatsSection />
+          <StartHereSection />
           <FeaturedProjectsSection />
           <HowItWorksSection />
           <CurriculumMatrixSection />

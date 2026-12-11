@@ -6,7 +6,7 @@ import { LoginContent } from "@/app/login/LoginContent";
 export const metadata: Metadata = {
   title: "Authenticate — BuildScape | Build Real Production Software",
   description:
-    "Sign in to BuildScape with Google to access your interactive system engineering workspaces, guided roadmaps, and verified proof-of-work portfolio.",
+    "Sign in with Google to save progress and notes on BuildScape project guides.",
   alternates: {
     canonical: "/auth",
   },

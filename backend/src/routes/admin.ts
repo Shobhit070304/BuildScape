@@ -10,11 +10,13 @@ import {
 } from "../controllers/admin.controller";
 import { authenticate } from "../middleware/authenticate";
 import { requireAdmin } from "../middleware/authorize";
+import { getProductAnalytics } from "../controllers/analytics.controller";
 
 const router = Router();
 router.use(authenticate, requireAdmin);
 
 router.get("/overview", getAdminOverview);
+router.get("/analytics", getProductAnalytics);
 router.get("/users", listUsers);
 router.patch("/users/:userId/role", toggleUserRole);
 router.get("/discussions", listAdminDiscussions);

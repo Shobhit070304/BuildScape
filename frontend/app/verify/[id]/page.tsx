@@ -44,11 +44,11 @@ export async function generateMetadata({ params }: VerifyPageProps): Promise<Met
   }
 
   return {
-    title: `Verified Project: ${cert.project.title} - ${cert.recipient.name} | BuildScape`,
-    description: `Official BuildScape verification for ${cert.recipient.name} completing the ${cert.project.title} production project.`,
+    title: `Repository Check Record: ${cert.project.title} - ${cert.recipient.name} | BuildScape`,
+    description: `GitHub repository checks recorded for ${cert.project.title}. BuildScape does not inspect or certify source code.`,
     openGraph: {
-      title: `BuildScape Verified: ${cert.project.title}`,
-      description: `Verified production build completed by ${cert.recipient.name}. Built with ${cert.project.techStack.join(", ")}.`,
+      title: `BuildScape Repository Record: ${cert.project.title}`,
+      description: `Repository checks recorded for ${cert.project.title}, built with ${cert.project.techStack.join(", ")}.`,
     },
   };
 }
@@ -72,7 +72,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
   )}`;
 
   const twitterShareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(
-    `I just built and verified "${cert.project.title}" on @BuildScape! Check out my verified production deliverable: https://buildscape.dev/verify/${cert.certificateId}`
+    `I completed the "${cert.project.title}" guide on @BuildScape. Here is the repository check record: https://buildscape.dev/verify/${cert.certificateId}`
   )}`;
 
   return (
@@ -87,7 +87,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
               </span>
-              <span>Official Verification of Production Competence</span>
+              <span>Repository Checks Passed</span>
             </div>
 
             <span className="font-mono text-xs text-neutral-400">
@@ -109,10 +109,10 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
                 BUILDSCAPE ENGINEERING STANDARD
               </span>
               <h1 className="mt-1 font-serif text-2xl sm:text-3xl font-bold text-white">
-                Certificate of Completed Architecture
+                Repository Check Record
               </h1>
               <p className="mt-2 text-xs sm:text-sm text-neutral-400 max-w-xl mx-auto leading-relaxed">
-                This certifies that the developer below has successfully built, verified, and shipped the production architecture described herein.
+                This record shows the repository checks BuildScape observed at submission time. BuildScape does not inspect source code or certify that an application is complete, secure, or production-ready.
               </p>
             </div>
 
@@ -167,7 +167,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
               {/* Verified Tech Stack */}
               <div>
                 <span className="block text-xs font-mono font-semibold uppercase tracking-wider text-neutral-400 mb-2.5">
-                  Verified Technologies &amp; Architecture
+                    Guide Technologies
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {cert.project.techStack.map((tech) => (
@@ -180,7 +180,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
               {cert.project.deliverable && (
                 <div className="rounded-xl border border-white/[0.08] bg-[#050507] p-4 text-xs text-neutral-300 leading-relaxed">
                   <span className="block font-semibold text-white mb-1">
-                    Deployed Production Deliverable
+                    Project Goal
                   </span>
                   {cert.project.deliverable}
                 </div>
@@ -190,20 +190,24 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
               <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/15 p-4 sm:p-5">
                 <div className="flex items-center gap-2 mb-3 text-xs font-semibold text-emerald-400 uppercase tracking-wider font-mono">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Verified Proof of Work Audit</span>
+                  <span>Checks Recorded at Submission</span>
                 </div>
                 <div className="space-y-2">
-                  {(cert.verificationDetails?.verifiedChecks || [
-                    "Public source code inspected and verified",
-                    "Architectural fingerprint signature confirmed",
-                    "Author commits and history validated",
-                  ]).map((check, idx) => (
+                  {(cert.verificationDetails?.verifiedChecks || []).map((check, idx) => (
                     <div key={idx} className="flex items-start gap-2 text-xs text-emerald-200">
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
                       <span>{check}</span>
                     </div>
                   ))}
                 </div>
+                <p className="mt-3 text-[11px] leading-relaxed text-neutral-400">
+                  These checks use public GitHub repository metadata and a GitHub-reported commit status. They are signals, not an independent review of the implementation.
+                </p>
+                {cert.verificationDetails?.checkStatusUrl && (
+                  <a href={cert.verificationDetails.checkStatusUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs text-neutral-200 underline underline-offset-4">
+                    View the GitHub check result <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
               </div>
 
               {/* Links to Source Code and Live App */}
@@ -215,7 +219,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
                   className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-black hover:bg-neutral-200 transition-all shadow-sm"
                 >
                   <GitBranch className="h-4 w-4" />
-                  <span>Inspect Verified Source Code</span>
+                  <span>View Public Repository</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
 
@@ -227,7 +231,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
                     className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-2.5 text-xs font-semibold text-white hover:bg-white/[0.08] transition-all"
                   >
                     <Globe className="h-4 w-4" />
-                    <span>View Live Deployment</span>
+                    <span>View Live Demo</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
@@ -238,7 +242,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
             <div className="mt-10 border-t border-white/[0.08] pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-400">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-white" />
-                <span>Verified by BuildScape Automated Static Signature Verifier</span>
+                <span>Repository checks recorded by BuildScape</span>
               </div>
 
               <div className="flex items-center gap-3">
@@ -269,7 +273,7 @@ export default async function CertificateVerificationPage({ params }: VerifyPage
               href="/projects"
               className="inline-flex items-center gap-1.5 text-xs text-neutral-400 hover:text-white transition-colors"
             >
-              <span>Explore More Production Projects</span>
+              <span>Explore More Project Guides</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>

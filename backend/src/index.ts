@@ -17,6 +17,7 @@ import assistantRouter from "./routes/assistant";
 import usersRouter from "./routes/users";
 import discussionsRouter from "./routes/discussions";
 import reviewsRouter from "./routes/reviews";
+import analyticsRouter from "./routes/analytics";
 
 validateEnv();
 
@@ -47,6 +48,7 @@ app.use("/api/assistant", assistantRouter);
 app.use("/api/users", usersRouter);
 app.use("/api/discussions", discussionsRouter);
 app.use("/api/reviews", reviewsRouter);
+app.use("/api/analytics", analyticsRouter);
 
 // Error handling (must be last)
 app.use(notFound);

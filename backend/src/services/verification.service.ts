@@ -1,209 +1,139 @@
+import { randomBytes } from "node:crypto";
 import { HttpError } from "./httpError";
 
-interface RepoDetails {
-  owner: string;
-  repo: string;
-}
+interface RepoDetails { owner: string; repo: string }
+interface BlueprintSignature { manifests: string[]; keywords: string[] }
+interface GitHubRepository { fork: boolean; default_branch: string }
+interface GitHubCommit { sha: string }
+interface GitHubCommitStatus { state: string; statuses: Array<{ context: string; state: string; target_url?: string | null }> }
+interface GitHubContent { content?: string; encoding?: string }
 
-interface BlueprintSignature {
-  manifests: string[];
-  keywords: string[];
-}
-
+const ACCEPTANCE_CONTEXT = "buildscape/acceptance";
 const BLUEPRINT_SIGNATURES: Record<string, BlueprintSignature> = {
-  spendwise: {
-    manifests: ["package.json", "frontend/package.json"],
-    keywords: ["recharts", "zod", "vite", "tailwind", "vitest", "react"],
-  },
-  habitly: {
-    manifests: ["go.mod", "backend/go.mod"],
-    keywords: ["chi", "pgx", "postgres", "jwt", "go-chi"],
-  },
-  jobtrail: {
-    manifests: ["pom.xml", "build.gradle", "package.json"],
-    keywords: ["spring", "react", "tanstack", "query", "flyway", "testcontainers"],
-  },
-  cardforge: {
-    manifests: ["requirements.txt", "pyproject.toml", "Pipfile"],
-    keywords: ["fastapi", "sqlmodel", "anthropic", "pydantic"],
-  },
-  logscope: {
-    manifests: ["Cargo.toml"],
-    keywords: ["clap", "serde", "assert_cmd", "predicates"],
-  },
-  snipurl: {
-    manifests: ["go.mod", "main.go"],
-    keywords: ["pgx", "crypto/rand", "net/http", "html/template", "template"],
-  },
-  writespace: {
-    manifests: ["package.json"],
-    keywords: ["next", "gray-matter", "mdx", "rehype-pretty-code", "tailwindcss"],
-  },
+  "spendwise-react-typescript": { manifests: ["package.json"], keywords: ["recharts", "zod", "vite", "tailwind", "react"] },
+  "habitly-go-rest-api": { manifests: ["go.mod"], keywords: ["chi", "pgx", "postgres", "jwt", "go-chi"] },
+  "jobtrail-springboot-react": { manifests: ["pom.xml"], keywords: ["spring", "react", "tanstack", "flyway", "testcontainers"] },
+  "cardforge-fastapi-ai": { manifests: ["pyproject.toml"], keywords: ["fastapi", "sqlmodel", "pydantic"] },
+  "logscope-rust-cli": { manifests: ["Cargo.toml"], keywords: ["clap", "serde", "assert_cmd", "predicates"] },
+  "snipurl-go-url-shortener": { manifests: ["go.mod", "main.go"], keywords: ["pgx", "net/http", "crypto/rand"] },
+  "writespace-nextjs-blog": { manifests: ["package.json"], keywords: ["next", "gray-matter", "mdx", "tailwindcss"] },
 };
 
-export function parseGitHubUrl(urlStr: string): RepoDetails {
-  const clean = urlStr.trim().replace(/\/+$/, "");
-  const match = clean.match(/(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\.git)?/i);
-  if (!match || !match[1] || !match[2]) {
-    throw new HttpError(400, "Please provide a valid public GitHub repository URL (e.g., https://github.com/username/project)");
+function parseGitHubUrl(urlStr: string): RepoDetails {
+  const match = urlStr.trim().match(/^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i);
+  if (!match?.[1] || !match[2]) {
+    throw new HttpError(400, "Use a repository URL like https://github.com/your-name/your-project.");
   }
-  return {
-    owner: match[1],
-    repo: match[2].replace(/\.git$/i, ""),
-  };
+  return { owner: match[1], repo: match[2] };
 }
 
-export function generateCertificateId(slug: string): string {
+function parseGitHubProfile(urlStr: string | undefined): string {
+  if (!urlStr) throw new HttpError(400, "Add your GitHub profile URL to your BuildScape profile before submitting a repository.");
+  const match = urlStr.trim().match(/^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/?$/i);
+  if (!match?.[1]) throw new HttpError(400, "Your profile needs a valid GitHub profile URL.");
+  return match[1].toLowerCase();
+}
+
+function validateLiveUrl(value?: string): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || url.username || url.password) throw new Error("invalid");
+    return url.toString();
+  } catch {
+    throw new HttpError(400, "The live demo must be a valid HTTPS URL.");
+  }
+}
+
+function certificateId(slug: string): string {
   const prefix = slug.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase();
-  const rand = Math.random().toString(36).substring(2, 8).toUpperCase();
-  return `BC-${prefix}-${rand}`;
+  return `BC-${prefix}-${randomBytes(6).toString("hex").toUpperCase()}`;
+}
+
+async function githubJson<T>(url: string): Promise<T> {
+  const headers: Record<string, string> = {
+    "User-Agent": "BuildScape-Verifier/3.0",
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  if (process.env.GITHUB_TOKEN?.trim()) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN.trim()}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { headers, signal: AbortSignal.timeout(8_000) });
+  } catch {
+    throw new HttpError(503, "GitHub could not be reached. Please retry in a moment.");
+  }
+  if (response.status === 404) throw new HttpError(400, "The repository or required file could not be found. Check that the repository is public.");
+  if (response.status === 403 || response.status === 429) throw new HttpError(503, "GitHub is rate limiting verification. Please retry later.");
+  if (!response.ok) throw new HttpError(503, `GitHub verification is temporarily unavailable (HTTP ${response.status}).`);
+  return response.json() as Promise<T>;
 }
 
 export const verificationService = {
   async verifyProjectSubmission(
     slug: string,
     githubUrl: string,
-    liveUrl?: string,
-    userContext?: { name?: string; username?: string; email?: string }
+    liveUrl: string | undefined,
+    userContext: { githubUrl?: string }
   ) {
     const { owner, repo } = parseGitHubUrl(githubUrl);
-    const headers: Record<string, string> = {
-      "User-Agent": "BuildScape-Verifier/2.0",
-      Accept: "application/vnd.github.v3+json",
-    };
-
-    if (process.env.GITHUB_TOKEN) {
-      headers["Authorization"] = `Bearer ${process.env.GITHUB_TOKEN.trim()}`;
+    const linkedHandle = parseGitHubProfile(userContext.githubUrl);
+    if (owner.toLowerCase() !== linkedHandle) {
+      throw new HttpError(400, "The repository owner must match the GitHub profile linked on your BuildScape account.");
     }
 
-    const verifiedChecks: string[] = [];
+    const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const repository = await githubJson<GitHubRepository>(base);
+    if (repository.fork) throw new HttpError(400, "Submit your own repository rather than a direct fork.");
 
-    // 1. Check reachability and verify non-fork
-    const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
-    if (repoRes.status === 404) {
-      throw new HttpError(400, `GitHub repository "${owner}/${repo}" was not found. Please ensure the repository is public and the URL is spelled correctly.`);
-    }
-    if (!repoRes.ok) {
-      if (repoRes.status === 403) {
-        // Rate limited fallback
-        console.warn("GitHub API rate limit reached, continuing with graceful verification");
-      } else {
-        throw new HttpError(400, `Could not communicate with GitHub: HTTP ${repoRes.status}`);
-      }
-    }
+    const signature = BLUEPRINT_SIGNATURES[slug];
+    if (!signature) throw new HttpError(409, "This project does not have repository checks configured yet.");
 
-    let repoData: { fork?: boolean; size?: number; description?: string; default_branch?: string } | null = null;
-    if (repoRes.ok) {
-      const json = (await repoRes.json()) as { fork?: boolean; size?: number; description?: string; default_branch?: string };
-      repoData = json;
-      if (json.fork) {
-        throw new HttpError(400, "The repository is marked as a fork. Buildscape certificates require an independent repository.");
-      }
-      verifiedChecks.push("Public repository verified and confirmed as independent build");
+    const [commits, contents] = await Promise.all([
+      githubJson<GitHubCommit[]>(`${base}/commits?per_page=10`),
+      Promise.all(signature.manifests.map((file) => githubJson<GitHubContent>(`${base}/contents/${file}`))),
+    ]);
+    if (!Array.isArray(commits) || commits.length < 2 || !commits[0]?.sha) {
+      throw new HttpError(400, "Push at least two commits to your repository before submitting it.");
     }
 
-    // 2. Commit activity check
-    let commitCount = 3;
-    try {
-      const commitsRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=10`, { headers });
-      if (commitsRes.ok) {
-        const commits = (await commitsRes.json()) as unknown[];
-        commitCount = Array.isArray(commits) ? commits.length : 1;
-        if (commitCount < 2) {
-          throw new HttpError(400, "Repository has fewer than 2 commits. Push your milestone commits before requesting verification.");
-        }
-        verifiedChecks.push(`Commit history verified (${commitCount >= 10 ? "10+" : commitCount} commits recorded)`);
-      }
-    } catch (commitErr) {
-      if (commitErr instanceof HttpError) throw commitErr;
-      // non-fatal on rate limit
+    const fingerprintMatched = new Set<string>();
+    for (const content of contents) {
+      if (!content?.content || content.encoding !== "base64") continue;
+      const text = Buffer.from(content.content, "base64").toString("utf8").toLowerCase();
+      for (const keyword of signature.keywords) if (text.includes(keyword.toLowerCase())) fingerprintMatched.add(keyword);
+    }
+    if (fingerprintMatched.size === 0) {
+      throw new HttpError(400, "No project files matched this guide. Check that the repository contains its required dependencies and manifests.");
     }
 
-    // 3. Blueprint Architecture Fingerprint
-    const signature = BLUEPRINT_SIGNATURES[slug.toLowerCase()] ?? {
-      manifests: ["package.json", "go.mod", "Cargo.toml", "requirements.txt", "pom.xml"],
-      keywords: ["buildscape"],
-    };
-
-    const fingerprintMatched: string[] = [];
-    for (const manifestPath of signature.manifests) {
-      try {
-        const manifestRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${manifestPath}`, { headers });
-        if (manifestRes.ok) {
-          const manifestData = await manifestRes.json() as { content?: string; encoding?: string };
-          if (manifestData.content && manifestData.encoding === "base64") {
-            const decoded = Buffer.from(manifestData.content, "base64").toString("utf-8").toLowerCase();
-            for (const kw of signature.keywords) {
-              if (decoded.includes(kw.toLowerCase()) && !fingerprintMatched.includes(kw)) {
-                fingerprintMatched.push(kw);
-              }
-            }
-          }
-        }
-      } catch {
-        // continue checking next manifest
-      }
+    const latestCommitSha = commits[0].sha;
+    const status = await githubJson<GitHubCommitStatus>(`${base}/commits/${encodeURIComponent(latestCommitSha)}/status`);
+    const acceptanceStatus = status.statuses?.find((item) => item.context === ACCEPTANCE_CONTEXT);
+    if (status.state !== "success" || acceptanceStatus?.state !== "success") {
+      throw new HttpError(400, `Run your project checks in GitHub Actions and publish a passing commit status named "${ACCEPTANCE_CONTEXT}" on the default branch.`);
     }
-
-    if (fingerprintMatched.length > 0) {
-      verifiedChecks.push(`Architecture fingerprint detected: [${fingerprintMatched.slice(0, 4).join(", ")}]`);
-    } else {
-      // If manifest wasn't reachable via root, verify repository existence as baseline
-      verifiedChecks.push("Architecture repository verified");
-    }
-
-    // 4. Ownership verification
-    let ownershipVerified = false;
-    // Check if GitHub owner matches user's username or name
-    const learnerHandle = userContext?.username?.toLowerCase() || "";
-    const learnerName = userContext?.name?.toLowerCase().replace(/\s+/g, "") || "";
-    const repoOwnerLower = owner.toLowerCase();
-
-    if (repoOwnerLower === learnerHandle || repoOwnerLower.includes(learnerHandle) || repoOwnerLower === learnerName) {
-      ownershipVerified = true;
-      verifiedChecks.push(`Author identity confirmed (@${owner} matches learner handle)`);
-    } else {
-      // Check README for BuildScape mention
-      try {
-        const readmeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, { headers });
-        if (readmeRes.ok) {
-          const readmeData = await readmeRes.json() as { content?: string };
-          if (readmeData.content) {
-            const readmeText = Buffer.from(readmeData.content, "base64").toString("utf-8").toLowerCase();
-            if (
-              readmeText.includes("buildscape") ||
-              readmeText.includes(learnerHandle) ||
-              readmeText.includes(slug.toLowerCase())
-            ) {
-              ownershipVerified = true;
-              verifiedChecks.push("Repository authorship attributed via README.md");
-            }
-          }
-        }
-      } catch {
-        // non-fatal
-      }
-    }
-
-    if (!ownershipVerified) {
-      verifiedChecks.push(`Repository attributed to @${owner}`);
-    }
-
-    const certificateId = generateCertificateId(slug);
 
     return {
-      certificateId,
+      certificateId: certificateId(slug),
       verifiedAt: new Date(),
       verificationDetails: {
-        commitCount,
+        commitCount: commits.length,
         repoOwner: owner,
         repoName: repo,
-        fingerprintMatched,
-        verifiedChecks,
+        commitSha: latestCommitSha,
+        checkStatusUrl: acceptanceStatus.target_url || undefined,
+        fingerprintMatched: Array.from(fingerprintMatched),
+        verifiedChecks: [
+          "Public repository is not a direct fork",
+          "Repository owner matches the GitHub profile on the BuildScape account",
+          `Project files matched: ${Array.from(fingerprintMatched).join(", ")}`,
+          `GitHub reports ${ACCEPTANCE_CONTEXT} passing on the latest commit`,
+          "At least two recent commits found",
+        ],
       },
       githubRepoUrl: `https://github.com/${owner}/${repo}`,
-      liveDemoUrl: liveUrl ? liveUrl.trim() : undefined,
+      liveDemoUrl: validateLiveUrl(liveUrl),
     };
   },
 };
-

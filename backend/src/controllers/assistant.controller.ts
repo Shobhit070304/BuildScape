@@ -10,7 +10,8 @@ export const getHistory = asyncHandler(async (req, res) => {
   const messages = await getAssistantHistory(
     req.user!.userId,
     String(req.params.projectSlug),
-    String(req.params.phaseId)
+    String(req.params.phaseId),
+    String(req.query.taskId ?? "")
   );
   res.json({ messages });
 });
@@ -19,7 +20,8 @@ export const clearHistory = asyncHandler(async (req, res) => {
   await clearAssistantHistory(
     req.user!.userId,
     String(req.params.projectSlug),
-    String(req.params.phaseId)
+    String(req.params.phaseId),
+    String(req.query.taskId ?? "")
   );
   res.json({ success: true });
 });

@@ -3,6 +3,7 @@ import { projectRepository } from "../repositories/projects.repository";
 import { progressRepository } from "../repositories/progress.repository";
 import { userRepository } from "../repositories/users.repository";
 import { verificationService } from "./verification.service";
+import { ProductEvent } from "../models/ProductEvent";
 import { HttpError } from "./httpError";
 import { validateProjectInput } from "./projectValidation";
 import { feedbackRepository } from "../repositories/feedback.repository";
@@ -32,7 +33,9 @@ export const projectsService = {
 
   async enroll(userId: string, slug: string) {
     const project = await this.getBySlug(slug);
+    const alreadyEnrolled = await progressRepository.findEnrollment(userId, project._id);
     const enrollment = await progressRepository.enroll(userId, project._id);
+    if (!alreadyEnrolled) void ProductEvent.create({ name: "project_enrolled", projectSlug: slug }).catch(() => undefined);
     await invalidateProjectCache(slug);
     return enrollment;
   },
@@ -155,13 +158,26 @@ export const projectsService = {
     const enrollment = await progressRepository.findEnrollment(userId, project._id);
     if (!enrollment) throw new HttpError(403, "Enroll in this project before requesting verification");
 
+    const [completedPhases, completedTasks] = await Promise.all([
+      progressRepository.listCompletedPhases(userId, project._id),
+      progressRepository.listCompletedTasks(userId, project._id),
+    ]);
+    const completedPhaseIds = new Set(completedPhases.map((item) => item.phaseId));
+    const allWorkMarkedComplete = project.phases.every((phase) =>
+      completedPhaseIds.has(phase.id) &&
+      (phase.tasks ?? []).every((task) => (completedTasks[phase.id] ?? []).includes(task.id))
+    );
+    if (!allWorkMarkedComplete) {
+      throw new HttpError(409, "Complete every phase and task in the project before submitting a repository.");
+    }
+
     const user = await userRepository.findById(userId);
 
     const verificationResult = await verificationService.verifyProjectSubmission(
       slug,
       data.githubRepoUrl,
       data.liveDemoUrl,
-      user ? { name: user.name, username: user.username, email: user.email } : undefined
+      user ? { githubUrl: user.githubUrl } : {}
     );
 
     const updatedEnrollment = await progressRepository.setVerification(userId, project._id, {
@@ -170,6 +186,7 @@ export const projectsService = {
       certificateId: verificationResult.certificateId,
       verificationDetails: verificationResult.verificationDetails,
     });
+    void ProductEvent.create({ name: "repository_check_passed", projectSlug: slug }).catch(() => undefined);
 
     await invalidateProjectCache(slug);
 
@@ -240,9 +257,9 @@ export const projectsService = {
       enrolled: Boolean(enrollment),
       currentPhaseIndex: enrollment?.currentPhaseIndex ?? 0,
       completedAt: enrollment?.completedAt,
-      isVerified: Boolean(enrollment?.isVerified),
-      verifiedAt: enrollment?.verifiedAt,
-      certificateId: enrollment?.certificateId,
+      isVerified: Boolean(enrollment?.isVerified && enrollment.verificationDetails?.commitSha),
+      verifiedAt: enrollment?.verificationDetails?.commitSha ? enrollment.verifiedAt : undefined,
+      certificateId: enrollment?.verificationDetails?.commitSha ? enrollment.certificateId : undefined,
       githubRepoUrl: enrollment?.githubRepoUrl,
       liveDemoUrl: enrollment?.liveDemoUrl,
       completedPhases: completedPhases.map(({ phaseId, completedAt }) => ({ phaseId, completedAt })),
@@ -273,9 +290,9 @@ export const projectsService = {
         enrollmentId: enrollment._id,
         enrolledAt: enrollment.enrolledAt,
         completedAt: enrollment.completedAt,
-        isVerified: Boolean(enrollment.isVerified),
-        verifiedAt: enrollment.verifiedAt,
-        certificateId: enrollment.certificateId,
+        isVerified: Boolean(enrollment.isVerified && enrollment.verificationDetails?.commitSha),
+        verifiedAt: enrollment.verificationDetails?.commitSha ? enrollment.verifiedAt : undefined,
+        certificateId: enrollment.verificationDetails?.commitSha ? enrollment.certificateId : undefined,
         githubRepoUrl: enrollment.githubRepoUrl,
         liveDemoUrl: enrollment.liveDemoUrl,
         currentPhaseIndex: enrollment.currentPhaseIndex,

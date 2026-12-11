@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  ShieldCheck,
   Database,
   Code2,
   Server,
@@ -40,19 +39,13 @@ export function HeroSection() {
                 <div className="h-2 w-2 rounded-full bg-emerald-500/80" />
                 <span className="font-mono text-[10px] text-neutral-400 ml-1.5">buildscape-cli</span>
               </div>
-              <span className="font-mono text-[9px] text-emerald-400">PASSED</span>
+              <span className="font-mono text-[9px] text-neutral-400">GUIDE PREVIEW</span>
             </div>
             <div className="font-mono text-[11px] text-neutral-300 space-y-1">
               <p className="text-neutral-500">$ buildscape verify</p>
-              <p className="text-emerald-400 flex items-center gap-1">
-                <span>✓</span> Phase 3 architecture validated
-              </p>
-              <p className="text-emerald-400 flex items-center gap-1">
-                <span>✓</span> 14/14 milestone checks OK
-              </p>
-              <p className="text-neutral-400 text-[10px] pt-1">
-                [0.08s] Memory: 18.2 MB · 0 leaks
-              </p>
+              <p className="text-neutral-300">→ Read the next task</p>
+              <p className="text-neutral-300">→ Build and test locally</p>
+              <p className="text-neutral-400 text-[10px] pt-1">Your code runs on your machine.</p>
             </div>
           </div>
 
@@ -90,83 +83,58 @@ export function HeroSection() {
 
           {/* Massive, Crisp H1 Heading */}
           <h1 className="mb-5 font-sans text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-[1.08] tracking-tight text-white">
-            The production blueprints platform{" "}
+            Learn by building real software{" "}
             <span className="gradient-text-violet">
-              that does it all.
+              one clear step at a time.
             </span>
           </h1>
 
           {/* Scaled Clean Description */}
           <p className="mb-8 max-w-2xl text-sm sm:text-base leading-relaxed text-neutral-300 font-normal">
-            One curriculum for all your systems engineering needs. Quality standards. Painless architecture. Verified milestones &amp; live code checkpoints from scratch.
+            Follow practical project guides, build in your own editor, and keep track of your progress as you go.
           </p>
 
           {/* Action CTAs Cluster */}
           <div className="mb-6 flex flex-wrap items-center justify-center gap-3.5">
             <Link
-              href="/projects"
+              href="/try"
               className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-xs sm:text-sm font-bold text-black shadow-xl shadow-white/10 transition-all hover:bg-neutral-200 hover:scale-105 cursor-pointer"
             >
-              <span>START BUILDING FREE</span>
+              <span>TRY A SAMPLE BUILD</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              href="/showcases"
+              href="/projects"
               className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-3 text-xs sm:text-sm font-semibold text-white transition-all hover:bg-white/10 cursor-pointer"
             >
-              <span>Explore Showcases</span>
+              <span>Browse project guides</span>
             </Link>
           </div>
 
-          {/* Live Status Social Proof Line (Matching Screenshot) */}
+          {/* Clear sample access; no unsupported social proof. */}
           <div className="inline-flex items-center gap-2 text-xs font-mono text-neutral-400">
             <span className="inline-block h-2 w-2 rounded-xs bg-emerald-400" />
-            <span>Accepting new builders · 1,240+ active engineers</span>
+            <span>Start the sample without an account</span>
           </div>
 
-          {/* Popular Tracks Quick Bar */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-2 pt-6 border-t border-white/[0.06] w-full">
-            <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-widest mr-1">
-              Popular Tracks:
-            </span>
-            {[
-              "Web Development",
-              "Full-Stack SpringBoot",
-              "Golang",
-              "Python",
-              "React & Node.js",
-            ].map((name) => (
-              <Link
-                key={name}
-                href={`/projects?track=${encodeURIComponent(name)}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0E0E14] px-2.5 py-1 text-xs font-medium text-neutral-300 transition-all hover:border-white/20 hover:text-white"
-              >
-                <TechIcon name={name} className="h-3 w-3 shrink-0" />
-                <span>{name}</span>
-              </Link>
-            ))}
+          <div className="mt-8 border-t border-white/[0.06] pt-6 text-xs text-neutral-400">
+            Browse the existing project guides after you try the sample.
           </div>
         </div>
 
         {/* ───────────────── RIGHT SIDE GRAPHICS CLUSTER (IMAGE 5) ───────────────── */}
         <div className="hidden lg:flex flex-col gap-4 w-72 shrink-0 select-none animate-float-slow [animation-delay:3s]">
-          {/* Verified Proof of Work Card */}
-          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/20 p-4 shadow-2xl shadow-black/80 backdrop-blur-md">
-            <div className="flex items-center justify-between border-b border-emerald-500/20 pb-2 mb-2">
-              <div className="flex items-center gap-1.5 text-emerald-400">
-                <ShieldCheck className="h-4 w-4" />
-                <span className="font-mono text-[10px] font-bold">VERIFIED DELIVERABLE</span>
-              </div>
-              <span className="font-mono text-[9px] text-emerald-500">#BS-8492</span>
+          {/* Real sample project preview */}
+          <div className="rounded-2xl border border-white/10 bg-[#0E0E14] p-4 shadow-2xl shadow-black/80 backdrop-blur-md">
+            <div className="mb-2 flex items-center gap-1.5 border-b border-white/10 pb-2 text-neutral-300">
+              <Code2 className="h-4 w-4" />
+              <span className="font-mono text-[10px] font-bold">NO-SIGNUP SAMPLE</span>
             </div>
-            <p className="font-sans text-xs font-bold text-white">Habitly REST API Engine</p>
-            <p className="font-mono text-[10px] text-neutral-400 mt-0.5">
-              100% Milestones Certified on GitHub
-            </p>
-            <div className="mt-2.5 flex items-center justify-between text-[10px] font-mono text-emerald-400 pt-2 border-t border-emerald-500/20">
-              <span>Proof-of-Work: Valid</span>
-              <span>100% Free</span>
-            </div>
+            <p className="font-sans text-xs font-bold text-white">Build a Bookmark API</p>
+            <p className="mt-0.5 font-mono text-[10px] text-neutral-400">Node.js · guided phases · local progress</p>
+            <Link href="/try" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-white hover:text-neutral-300">
+              Open sample <ArrowRight className="h-3 w-3" />
+            </Link>
           </div>
 
           {/* Floating Technology Pills */}
@@ -181,13 +149,13 @@ export function HeroSection() {
             </div>
           </div>
 
-          {/* Live Community Showcase Sticker */}
+          {/* Project guide invitation */}
           <div className="rounded-xl border border-white/10 bg-[#0A0A0E]/80 p-3 flex items-center justify-between font-mono text-[11px] text-neutral-400 shadow-md">
             <div className="flex items-center gap-2">
               <Code2 className="h-3.5 w-3.5 text-purple-400" />
-              <span>Real GitHub Repos</span>
+              <span>Project guides</span>
             </div>
-            <span className="text-white font-semibold">120+ Deployed</span>
+            <Link href="/projects" className="text-white font-semibold hover:text-neutral-300">Browse</Link>
           </div>
         </div>
       </div>

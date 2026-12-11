@@ -14,10 +14,12 @@ interface DrawerMessage extends AssistantChatMessage {
 interface AssistantDrawerProps {
   project: Project;
   phase: Phase;
+  tasks: { id: string; title: string }[];
   onClose: () => void;
 }
 
-export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProps) {
+export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDrawerProps) {
+  const [taskId, setTaskId] = useState(tasks[0]?.id ?? "");
   const [messages, setMessages] = useState<DrawerMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -74,7 +76,7 @@ export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProp
 
   useEffect(() => {
     let cancelled = false;
-    api.getAssistantHistory(project.slug, phase.id)
+    api.getAssistantHistory(project.slug, phase.id, taskId)
       .then(({ messages: history }) => {
         if (!cancelled) {
           setMessages(history.map((message) => ({ ...message, id: crypto.randomUUID() })));
@@ -88,7 +90,7 @@ export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProp
         if (!cancelled) setLoadingHistory(false);
       });
     return () => { cancelled = true; };
-  }, [project.slug, phase.id]);
+  }, [project.slug, phase.id, taskId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: sending ? "smooth" : "auto", block: "end" });
@@ -109,7 +111,7 @@ export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProp
     requestRef.current = controller;
 
     try {
-      await streamAssistantChat(project.slug, phase.id, text, (delta) => {
+      await streamAssistantChat(project.slug, phase.id, taskId, text, (delta) => {
         setMessages((current) => current.map((message) =>
           message.id === assistantId ? { ...message, text: message.text + delta } : message
         ));
@@ -132,7 +134,7 @@ export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProp
     if (sending || loadingHistory || messages.length === 0) return;
     setError(null);
     try {
-      await api.clearAssistantHistory(project.slug, phase.id);
+      await api.clearAssistantHistory(project.slug, phase.id, taskId);
       setMessages([]);
     } catch (clearError) {
       setError(clearError instanceof Error ? clearError.message : "Could not clear this conversation.");
@@ -182,8 +184,22 @@ export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProp
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-5" aria-live="polite" aria-busy={loadingHistory}>
           <div className="mb-4 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 text-xs leading-relaxed text-neutral-400">
-            Ask for a hint, explanation, or debugging help. Your question and phase text are sent to Groq; this chat is stored in Upstash for 24 hours. Saved notes are not included. Don’t enter passwords, API keys, or sensitive information.
+            Your question and selected task text are sent to Groq; this chat is stored in Upstash for 24 hours. Only the selected task and basic project details are used. Saved notes are not included. Don’t enter passwords, API keys, or sensitive information.
           </div>
+
+          {tasks.length > 0 && (
+            <label className="mb-3 grid gap-1.5 text-xs text-neutral-400">
+              Ask about this task
+              <select
+                value={taskId}
+                onChange={(event) => { setTaskId(event.target.value); setMessages([]); setError(null); }}
+                disabled={sending}
+                className="rounded-lg border border-white/10 bg-[#0E0E14] px-3 py-2 text-sm text-neutral-100 outline-none focus:border-white/30"
+              >
+                {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+              </select>
+            </label>
+          )}
 
           {loadingHistory && (
             <div className="flex items-center gap-2 py-4 text-xs text-neutral-400">
@@ -199,10 +215,10 @@ export function AssistantDrawer({ project, phase, onClose }: AssistantDrawerProp
                 What are you working through?
               </div>
               <p className="mb-3 text-xs leading-relaxed text-neutral-400">
-                I’ll use this project phase to keep answers focused and help you reason through the next step.
+                I’ll use the selected task to keep answers focused and help you reason through the next step.
               </p>
               <div className="flex flex-wrap gap-2">
-                {["Explain this phase", "Give me a hint", "Help me debug"].map((prompt) => (
+                {["Explain this task", "Give me a hint", "Help me debug"].map((prompt) => (
                   <button
                     key={prompt}
                     type="button"

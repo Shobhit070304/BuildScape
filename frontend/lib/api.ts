@@ -12,6 +12,7 @@ export interface AssistantChatMessage {
 export async function streamAssistantChat(
   projectSlug: string,
   phaseId: string,
+  taskId: string,
   message: string,
   onDelta: (text: string) => void,
   signal?: AbortSignal
@@ -31,7 +32,7 @@ export async function streamAssistantChat(
       credentials: "include",
       signal: controller.signal,
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({ projectSlug, phaseId, message }),
+      body: JSON.stringify({ projectSlug, phaseId, taskId, message }),
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: response.statusText }));
@@ -260,6 +261,8 @@ export const api = {
         repoName?: string;
         fingerprintMatched?: string[];
         verifiedChecks?: string[];
+        commitSha?: string;
+        checkStatusUrl?: string;
       };
     }>(`/api/projects/${slug}/verify`, {
       method: "POST",
@@ -292,11 +295,11 @@ export const api = {
       method: "DELETE",
     }),
 
-  getAssistantHistory: (projectSlug: string, phaseId: string) =>
-    request<{ messages: AssistantChatMessage[] }>(`/api/assistant/history/${encodeURIComponent(projectSlug)}/${encodeURIComponent(phaseId)}`),
+  getAssistantHistory: (projectSlug: string, phaseId: string, taskId: string) =>
+    request<{ messages: AssistantChatMessage[] }>(`/api/assistant/history/${encodeURIComponent(projectSlug)}/${encodeURIComponent(phaseId)}?taskId=${encodeURIComponent(taskId)}`),
 
-  clearAssistantHistory: (projectSlug: string, phaseId: string) =>
-    request<{ success: boolean }>(`/api/assistant/history/${encodeURIComponent(projectSlug)}/${encodeURIComponent(phaseId)}`, { method: "DELETE" }),
+  clearAssistantHistory: (projectSlug: string, phaseId: string, taskId: string) =>
+    request<{ success: boolean }>(`/api/assistant/history/${encodeURIComponent(projectSlug)}/${encodeURIComponent(phaseId)}?taskId=${encodeURIComponent(taskId)}`, { method: "DELETE" }),
 
   updateProfile: (data: {
     name?: string;
@@ -432,6 +435,9 @@ export const api = {
         openIssuesCount: number;
       };
     }>("/api/admin/overview"),
+
+  getAdminAnalytics: () =>
+    request<{ windowDays: number; events: { name: string; projectSlug?: string; count: number }[] }>("/api/admin/analytics"),
 
   getAdminUsers: (params?: { q?: string; page?: number; limit?: number }) => {
     const searchParams = new URLSearchParams();
@@ -672,6 +678,8 @@ export interface CertificateData {
     repoName?: string;
     fingerprintMatched?: string[];
     verifiedChecks?: string[];
+    commitSha?: string;
+    checkStatusUrl?: string;
   };
   recipient: {
     name: string;

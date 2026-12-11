@@ -87,6 +87,7 @@ export default function AdminPage() {
     openIssuesCount: number;
   } | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [productEvents, setProductEvents] = useState<{ name: string; projectSlug?: string; count: number }[] | null>(null);
 
   // Projects State
   const [projects, setProjects] = useState<ApiProject[]>([]);
@@ -163,6 +164,9 @@ export default function AdminPage() {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void loadOverview();
       void loadProjects();
+      void api.getAdminAnalytics().then((result) => setProductEvents(result.events)).catch((err) => {
+        console.error("Failed to load product analytics:", err);
+      });
     }
   }, [authLoading, user, loadOverview, loadProjects]);
 
@@ -449,6 +453,32 @@ export default function AdminPage() {
             </span>
           </div>
         </div>
+
+        <section className="mt-5 rounded-xl border border-white/[0.08] bg-[#0A0A0E] p-4 sm:p-5" aria-labelledby="product-analytics-title">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <div>
+              <h2 id="product-analytics-title" className="text-sm font-semibold text-white">Product activity · last 30 days</h2>
+              <p className="mt-1 text-[11px] text-neutral-500">Event counts only. They are not unique users or conversion rates.</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              ["Sample opened", "sample_opened"],
+              ["Sample tasks checked", "sample_task_completed"],
+              ["Tour finished", "sample_tour_completed"],
+              ["Accounts created", "signup"],
+              ["Project enrollments", "project_enrolled"],
+              ["Repo checks passed", "repository_check_passed"],
+            ].map(([label, name]) => (
+              <div key={name} className="rounded-lg border border-white/[0.06] bg-[#07070A] p-3">
+                <span className="block text-[10px] leading-snug text-neutral-400">{label}</span>
+                <span className="mt-1 block font-mono text-lg font-semibold text-white">
+                  {productEvents === null ? "…" : productEvents.filter((event) => event.name === name).reduce((total, event) => total + event.count, 0)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* Tab Switcher */}
         <div className="mt-8 flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-3">

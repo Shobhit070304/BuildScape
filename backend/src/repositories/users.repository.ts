@@ -58,10 +58,11 @@ export const userRepository = {
       username = candidate;
     }
 
-    return User.findOneAndUpdate(
+    const user = await User.findOneAndUpdate(
       { googleId: values.googleId },
       { $set: { ...values, username } },
       { upsert: true, returnDocument: "after" }
     );
+    return { user, isNew: !existing };
   },
 };

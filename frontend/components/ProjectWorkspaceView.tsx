@@ -13,12 +13,14 @@ interface ProjectWorkspaceViewProps {
   initialProject: Project | null;
   slug: string;
   initialPhaseId?: string;
+  guestPreview?: boolean;
 }
 
 export function ProjectWorkspaceView({
   initialProject,
   slug,
   initialPhaseId,
+  guestPreview = false,
 }: ProjectWorkspaceViewProps) {
   const [project, setProject] = useState<Project | null>(initialProject);
   const [loading, setLoading] = useState(!initialProject);
@@ -80,7 +82,7 @@ export function ProjectWorkspaceView({
   }
 
   return (
-    <WorkspaceEnrollmentGuard project={project}>
+    <WorkspaceEnrollmentGuard project={project} allowGuestPreview={guestPreview}>
       {(progress) => (
         <div className="flex h-dvh flex-col overflow-hidden bg-[#050507]">
           {/* Top Navigation Bar */}
@@ -113,6 +115,14 @@ export function ProjectWorkspaceView({
 
             {/* Right Meta Info */}
             <div className="flex shrink-0 items-center gap-3">
+              {guestPreview && (
+                <>
+                  <span className="hidden sm:inline text-[10px] font-mono text-neutral-400">SAMPLE · SAVED ON THIS DEVICE</span>
+                  <Link href="/login?next=/projects" className="rounded-md border border-white/15 px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/10">
+                    Create account
+                  </Link>
+                </>
+              )}
               {project.deliverable && (
                 <div
                   className="hidden xl:flex items-center gap-1 text-[0.6875rem] text-neutral-300 max-w-xs truncate"

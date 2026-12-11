@@ -49,7 +49,7 @@ export function ProjectVerificationModal({
     verifiedChecks: string[];
   } | null>(
     existingCertificateId
-      ? { certificateId: existingCertificateId, verifiedChecks: ["Verified Production Build"] }
+      ? { certificateId: existingCertificateId, verifiedChecks: ["Repository checks passed"] }
       : null
   );
   const [copiedBadge, setCopiedBadge] = useState(false);
@@ -72,11 +72,7 @@ export function ProjectVerificationModal({
 
       setSuccessData({
         certificateId: res.certificateId,
-        verifiedChecks: res.verificationDetails?.verifiedChecks || [
-          "Public repository verified",
-          "Architecture fingerprint confirmed",
-          "Commit history validated",
-        ],
+        verifiedChecks: res.verificationDetails?.verifiedChecks || [],
       });
 
       if (onVerified) {
@@ -101,7 +97,7 @@ export function ProjectVerificationModal({
     : "";
 
   const markdownBadge = certificateId
-    ? `[![BuildScape Verified](https://img.shields.io/badge/BuildScape-Verified_Production_Build-white?style=flat&logo=github)](${verifyUrl})`
+    ? `[![BuildScape Checks Passed](https://img.shields.io/badge/BuildScape-Repository_Checks_Passed-white?style=flat&logo=github)](${verifyUrl})`
     : "";
 
   const copyToClipboard = async (text: string, type: "badge" | "link") => {
@@ -146,35 +142,35 @@ export function ProjectVerificationModal({
               </div>
               <div>
                 <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
-                  PROOF OF WORK VERIFICATION
+                  PUBLIC REPOSITORY CHECKS
                 </span>
                 <h3 className="font-serif text-lg font-bold text-white mt-0.5">
-                  Verify &amp; Claim Project Certificate
+                  Create a Repository Check Record
                 </h3>
                 <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                  Submit your public repository to run automated 3-point verification and receive your verifiable production certificate.
+                  BuildScape checks the repository owner, project files, commit history, and a GitHub-reported passing commit status. It does not inspect or run your source code.
                 </p>
               </div>
             </div>
 
-            {/* 3-Point Checklist Explainer */}
+            {/* Requirements */}
             <div className="mb-6 rounded-xl border border-white/[0.06] bg-[#07070A] p-3.5 space-y-2 text-xs text-neutral-300">
               <div className="flex items-center gap-2 text-neutral-200">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                 <span>
-                  <strong>Independent Work:</strong> Public repo, not a direct raw fork, with commit history.
+                    <strong>Repository:</strong> Public and not a direct fork, with at least two commits.
                 </span>
               </div>
               <div className="flex items-center gap-2 text-neutral-200">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                 <span>
-                  <strong>Architecture Fingerprint:</strong> Detects project tech stack{project.techStack?.length ? ` (${project.techStack.slice(0, 3).join(", ")})` : ""}.
+                    <strong>Project files:</strong> The repository needs recognizable files for this project{project.techStack?.length ? ` (${project.techStack.slice(0, 3).join(", ")})` : ""}.
                 </span>
               </div>
               <div className="flex items-center gap-2 text-neutral-200">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                 <span>
-                  <strong>Authorship Attribution:</strong> Confirms author identity or &quot;BuildScape&quot; in README.
+                    <strong>Passing checks:</strong> Link your GitHub profile in BuildScape and publish a successful <code>buildscape/acceptance</code> commit status.
                 </span>
               </div>
             </div>
@@ -197,7 +193,7 @@ export function ProjectVerificationModal({
                   required
                   value={githubUrl}
                   onChange={(e) => setGithubUrl(e.target.value)}
-                  placeholder="https://github.com/your-username/spendwise"
+                  placeholder="https://github.com/your-username/project"
                   className="w-full rounded-lg border border-white/10 bg-[#050507] px-3.5 py-2.5 text-xs text-white placeholder:text-neutral-500 outline-none focus:border-white/30"
                 />
               </div>
@@ -253,18 +249,18 @@ export function ProjectVerificationModal({
             </div>
 
             <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-400 font-bold">
-              VERIFICATION COMPLETE
+              REPOSITORY CHECKS COMPLETE
             </span>
             <h3 className="font-serif text-xl font-bold text-white mt-1">
-              Verified Production Project
+              Repository Checks Passed
             </h3>
             <p className="text-xs text-neutral-400 mt-1 max-w-sm mx-auto leading-relaxed">
-              Your repository passed all 3 architectural and authorship checks. Your official proof-of-work certificate is published.
+              GitHub reported a passing commit status and the repository matched this guide&apos;s metadata checks. BuildScape does not inspect or certify the source code.
             </p>
 
             {/* Certificate ID Pill */}
             <div className="my-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-4 py-1.5">
-              <span className="font-mono text-xs text-neutral-400">Certificate ID:</span>
+              <span className="font-mono text-xs text-neutral-400">Record ID:</span>
               <span className="font-mono text-xs font-bold text-white">{certificateId}</span>
             </div>
 
@@ -276,7 +272,7 @@ export function ProjectVerificationModal({
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-xs font-semibold text-black hover:bg-neutral-200 transition-all shadow-sm"
               >
                 <Award className="h-3.5 w-3.5" />
-                <span>View Official Certificate</span>
+                <span>View Check Record</span>
                 <ExternalLink className="h-3 w-3" />
               </Link>
 

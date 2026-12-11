@@ -106,7 +106,7 @@ export function ProjectEnrollmentBox({ project, progress }: ProjectEnrollmentBox
           <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-xs text-neutral-300">
             <div className="flex items-center gap-2 mb-1 text-white font-semibold">
               <Sparkles className="h-4 w-4 text-white" />
-              <span>100% Free & Open Access</span>
+              <span>Sign in to save progress</span>
             </div>
             <p className="text-[11px] text-neutral-400 leading-relaxed">
               Sign in with Google in one click to unlock the workspace, track completed phases, and save private notes.

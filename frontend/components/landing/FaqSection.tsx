@@ -39,24 +39,24 @@ function FAQItem({ q, a }: FAQItemProps) {
 export function FaqSection() {
   const faqs = [
     {
-      q: "Is BuildScape completely free?",
-      a: "Yes — all project roadmaps and phase walkthroughs are 100% free and open. No paywalls, trial periods, or credit card required.",
+      q: "Can I try BuildScape without signing up?",
+      a: "Yes. Open the Node.js sample workspace and try its guided build. Your sample checklist stays in this browser.",
     },
     {
       q: "Do I need to sign up to start building?",
-      a: "You can browse all project overviews and curricula freely. To enter the interactive step-by-step workspace and save your phase completions, sign in with Google in one click to persist your progress directly to the database.",
+      a: "You can browse the project guides and use the sample workspace without an account. Sign in with Google to save progress on the full projects.",
     },
     {
       q: "What skill level do I need?",
-      a: "Projects are tagged as Beginner, Intermediate, or Advanced. Each project page explains the exact prerequisites and concepts covered before you start.",
+      a: "Projects are tagged by difficulty. Read each project's prerequisites before you begin.",
     },
     {
       q: "Can I put these projects on my resume?",
-      a: "Yes! That is the core goal of BuildScape. Every project finishes with a live deployment and a clean GitHub repository that demonstrates real architecture and production code to hiring managers.",
+      a: "You build in your own repository and choose what to publish. Workspace checklists record your progress; they do not test or inspect your code.",
     },
     {
       q: "How long does a project take?",
-      a: "Project time estimates vary by build (typically between 10 to 28 hours across 8 phases). Everything is self-paced, so you can build at your own speed.",
+      a: "Each project page gives an estimate. Actual time depends on your experience and the changes you make.",
     },
   ];
 

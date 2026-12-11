@@ -29,6 +29,7 @@ import type { Project, Phase } from "@/lib/projects";
 import type { ProgressController } from "@/hooks/useProgress";
 import { useAuth } from "@/context/AuthContext";
 import { AssistantDrawer } from "./AssistantDrawer";
+import { trackProductEvent } from "@/lib/analytics";
 import { MarkdownContent } from "./MarkdownContent";
 import { ProjectVerificationModal } from "./ProjectVerificationModal";
 import { api, type CurriculumIssueCategory } from "@/lib/api";
@@ -244,6 +245,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
     isCompleted,
     clearProgress,
     setActivePhase,
+    guestPreview,
   } = progress;
 
   const activePhase = project.phases[activeIndex];
@@ -251,6 +253,45 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
   const completedCount = completed.length;
   const progressPct = totalPhases > 0 ? (completedCount / totalPhases) * 100 : 0;
   const allDone = completedCount === totalPhases;
+
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const sampleEventSent = useRef(false);
+  const tourSteps = [
+    { title: "Choose a phase", body: "Use this list to move through the build. Your place is saved in this browser." },
+    { title: "Build in your editor", body: "Follow the short guide, then make the changes in your own Node.js project." },
+    { title: "Keep track as you go", body: "Check off tasks when you finish them. These are personal notes, not automatic code tests." },
+    { title: "Ready for a full build?", body: "This sample stays on this device. Create an account to save progress on one of the full projects." },
+  ];
+
+  useEffect(() => {
+    if (!guestPreview) return;
+    if (!sampleEventSent.current) {
+      trackProductEvent("sample_opened", project.slug);
+      sampleEventSent.current = true;
+    }
+    let cancelled = false;
+    let showTour = false;
+    try { showTour = localStorage.getItem("buildscape:sample-tour:v1") !== "done"; } catch { showTour = true; }
+    if (showTour) queueMicrotask(() => { if (!cancelled) setTourStep(0); });
+    return () => { cancelled = true; };
+  }, [guestPreview, project.slug]);
+
+  const finishTour = (completed = false) => {
+    try { localStorage.setItem("buildscape:sample-tour:v1", "done"); } catch { /* Tour remains dismissible in memory. */ }
+    setTourStep(null);
+    if (guestPreview && completed) trackProductEvent("sample_tour_completed", project.slug);
+  };
+
+  const toggleTrackedTask = async (phaseId: string, taskId: string, taskIds: string[]) => {
+    const wasCompleted = isTaskCompleted(phaseId, taskId);
+    const saved = await toggleTask(phaseId, taskId, taskIds);
+    if (saved && !wasCompleted) {
+      if (guestPreview) trackProductEvent("sample_task_completed", project.slug);
+      else if (taskIds.length > 0 && taskIds.every((id) => id === taskId || isTaskCompleted(phaseId, id))) {
+        trackProductEvent("phase_completed", project.slug);
+      }
+    }
+  };
 
   useEffect(() => {
     if (initialPhaseId) {
@@ -316,7 +357,9 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
   const handleToggleActivePhase = async () => {
     if (!activePhase) return;
     const activePhaseTaskIds = activePhase.tasks?.map((item) => item.id) ?? [];
-    await togglePhase(activePhase.id, activePhaseTaskIds);
+    const wasCompleted = isCompleted(activePhase.id);
+    const saved = await togglePhase(activePhase.id, activePhaseTaskIds);
+    if (saved && !wasCompleted && !guestPreview) trackProductEvent("phase_completed", project.slug);
     // Do not auto-switch phase on completion: user remains on the current phase
   };
 
@@ -452,7 +495,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
 
           {/* Differentiated Right Action Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {enrolled && hydrated && (
+            {enrolled && hydrated && !guestPreview && (
               <>
                 {/* Notes Button */}
                 <button
@@ -528,7 +571,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
             )}
 
             {/* Verify Build / Certificate Header Button when all phases completed */}
-            {enrolled && hydrated && allDone && (
+            {enrolled && hydrated && allDone && !guestPreview && (
               <button
                 type="button"
                 onClick={() => setVerificationModalOpen(true)}
@@ -563,7 +606,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="text-sm font-semibold text-emerald-300">
-                          All Phases Completed!
+                          {guestPreview ? "Sample checklist complete" : "All Phases Completed!"}
                         </h4>
                         {isVerified && (
                           <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
@@ -573,9 +616,11 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                         )}
                       </div>
                       <p className="text-xs text-neutral-300 mt-1 max-w-xl leading-relaxed">
-                        {isVerified
-                          ? `Your repository has been verified against the production project architecture. Certificate ID: ${certificateId}`
-                          : "Submit your public GitHub repository to run automated project fingerprint checks and claim your shareable Proof of Work certificate."}
+                        {guestPreview
+                          ? "This sample checklist is saved in this browser. Build and test your project locally; this preview does not issue a certificate."
+                          : isVerified
+                            ? `Your repository passed the listed checks. Certificate ID: ${certificateId}`
+                            : "You marked these phases complete. Repository submission and its checks are separate from this checklist."}
                       </p>
                     </div>
                   </div>
@@ -592,7 +637,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                         <span>View Certificate</span>
                         <ExternalLink className="h-3 w-3 opacity-70" />
                       </Link>
-                    ) : (
+                    ) : !guestPreview ? (
                       <button
                         type="button"
                         onClick={() => setVerificationModalOpen(true)}
@@ -601,7 +646,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                         <ShieldCheck className="h-3.5 w-3.5" />
                         <span>Verify & Claim Certificate</span>
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               )}
@@ -671,7 +716,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                             key={task.id}
                             type="button"
                             disabled={!enrolled}
-                            onClick={() => void toggleTask(activePhase.id, task.id, activePhaseTaskIds)}
+                            onClick={() => void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds)}
                             className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border p-2 text-left transition-all ${
                               done
                                 ? "border-emerald-500/20 bg-emerald-950/10 text-neutral-400"
@@ -747,7 +792,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                               disabled={!enrolled}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void toggleTask(activePhase.id, task.id, activePhaseTaskIds);
+                                void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds);
                               }}
                               className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition-all ${
                                 done
@@ -761,7 +806,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                             <button
                               type="button"
                               onClick={() => {
-                                void toggleTask(activePhase.id, task.id, activePhaseTaskIds);
+                                void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds);
                               }}
                               className="w-full text-left flex items-start gap-2 text-neutral-400 hover:text-white group/name cursor-pointer min-w-0"
                             >
@@ -931,11 +976,12 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
         </div>
       </div>
 
-      {assistantOpen && activePhase && (
+      {assistantOpen && activePhase && !guestPreview && (
         <AssistantDrawer
           key={activePhase.id}
           project={project}
           phase={activePhase}
+          tasks={activePhase.tasks ?? []}
           onClose={() => setAssistantOpen(false)}
         />
       )}
@@ -1019,6 +1065,25 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                   Reset phase checkboxes
                 </button>
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {guestPreview && tourStep !== null && (
+        <div className="fixed bottom-4 right-4 z-[120] w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-white/15 bg-[#101016] p-5 shadow-2xl shadow-black/60" role="dialog" aria-labelledby="sample-tour-title" aria-describedby="sample-tour-body">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-400">Workspace tour · {tourStep + 1}/{tourSteps.length}</span>
+            <button type="button" onClick={() => finishTour()} className="text-xs text-neutral-400 hover:text-white">Skip</button>
+          </div>
+          <h2 id="sample-tour-title" className="text-base font-semibold text-white">{tourSteps[tourStep].title}</h2>
+          <p id="sample-tour-body" className="mt-2 text-sm leading-relaxed text-neutral-300">{tourSteps[tourStep].body}</p>
+          <div className="mt-5 flex items-center justify-between">
+            <button type="button" onClick={() => setTourStep((step) => step === null || step === 0 ? 0 : step - 1)} disabled={tourStep === 0} className="text-xs text-neutral-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-40">Back</button>
+            {tourStep === tourSteps.length - 1 ? (
+              <button type="button" onClick={() => finishTour(true)} className="rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-neutral-200">Finish</button>
+            ) : (
+              <button type="button" onClick={() => setTourStep((step) => step === null ? 0 : step + 1)} className="rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-neutral-200">Next</button>
             )}
           </div>
         </div>

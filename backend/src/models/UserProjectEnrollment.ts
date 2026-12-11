@@ -15,6 +15,8 @@ export interface IUserProjectEnrollment {
     commitCount?: number;
     repoOwner?: string;
     repoName?: string;
+    commitSha?: string;
+    checkStatusUrl?: string;
     fingerprintMatched?: string[];
     verifiedChecks?: string[];
   };
@@ -35,6 +37,8 @@ const EnrollmentSchema = new Schema<IUserProjectEnrollment>(
       commitCount: Number,
       repoOwner: String,
       repoName: String,
+      commitSha: String,
+      checkStatusUrl: String,
       fingerprintMatched: [String],
       verifiedChecks: [String],
     },

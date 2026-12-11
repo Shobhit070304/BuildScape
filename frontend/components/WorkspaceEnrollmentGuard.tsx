@@ -11,6 +11,7 @@ import type { ProgressController } from "@/hooks/useProgress";
 
 interface WorkspaceEnrollmentGuardProps {
   project: Project;
+  allowGuestPreview?: boolean;
   children: (progress: ProgressController) => React.ReactNode;
 }
 
@@ -25,11 +26,12 @@ interface WorkspaceEnrollmentGuardProps {
  */
 export function WorkspaceEnrollmentGuard({
   project,
+  allowGuestPreview = false,
   children,
 }: WorkspaceEnrollmentGuardProps) {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
-  const progress = useProgress(project.slug);
+  const progress = useProgress(project.slug, true, allowGuestPreview);
   const { enrolled, hydrated, loadError, refreshProgress } = progress;
   const deniedReason = !user
     ? "Authentication required. Please sign in and enroll to access this workspace."
@@ -38,6 +40,7 @@ export function WorkspaceEnrollmentGuard({
       : null;
 
   useEffect(() => {
+    if (allowGuestPreview) return;
     if (authLoading) return;
 
     if (!user) {
@@ -55,9 +58,9 @@ export function WorkspaceEnrollmentGuard({
       }, 1500);
       return () => clearTimeout(timer);
     }
-  }, [user, authLoading, enrolled, hydrated, loadError, project.slug, router]);
+  }, [allowGuestPreview, user, authLoading, enrolled, hydrated, loadError, project.slug, router]);
 
-  if (authLoading || (user && !hydrated)) {
+  if (authLoading || !hydrated) {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0F172A] text-slate-300">
         <Loader2 className="h-7 w-7 animate-spin text-indigo-500 mb-3" />
@@ -66,7 +69,7 @@ export function WorkspaceEnrollmentGuard({
     );
   }
 
-  if (user && loadError) {
+  if (!allowGuestPreview && user && loadError) {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0F172A] px-4 text-center">
         <div className="max-w-md rounded-2xl border border-rose-900/50 bg-[#141D2E] p-6 shadow-2xl">
@@ -93,7 +96,7 @@ export function WorkspaceEnrollmentGuard({
     );
   }
 
-  if (!user || !enrolled) {
+  if (!allowGuestPreview && (!user || !enrolled)) {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0F172A] px-4 text-center">
         <div className="max-w-md rounded-2xl border border-[#334155] bg-[#141D2E] p-7 shadow-2xl">

@@ -31,7 +31,10 @@ export const getPublicStats = asyncHandler(async (_req, res) => {
 });
 
 export const getVerifiedShowcases = asyncHandler(async (_req, res) => {
-  const verified = await UserProjectEnrollment.find({ isVerified: true })
+  const verified = await UserProjectEnrollment.find({
+    isVerified: true,
+    "verificationDetails.commitSha": { $exists: true, $ne: "" },
+  })
     .populate("userId", "name avatar username")
     .populate("projectId", "title slug track difficulty shortDescription")
     .sort({ verifiedAt: -1 })
@@ -56,7 +59,7 @@ export const getVerifiedShowcases = asyncHandler(async (_req, res) => {
         difficulty: p.difficulty,
         description:
           p.shortDescription ||
-          `Verified implementation of ${p.title} deployed with passing test suites.`,
+          `Repository checks recorded for ${p.title}. BuildScape does not inspect or certify the source code.`,
         authorName: u.name,
         authorHandle: `@${u.username}`,
         authorAvatar: u.avatar,

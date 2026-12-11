@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { userRepository } from "../repositories/users.repository";
 import { HttpError } from "./httpError";
+import { ProductEvent } from "../models/ProductEvent";
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
 
@@ -23,13 +24,15 @@ export async function loginWithGoogle(credential: string) {
   const isAdmin = Boolean(env.ADMIN_EMAIL && email === env.ADMIN_EMAIL);
   const role: "user" | "admin" = isAdmin ? "admin" : "user";
 
-  const user = await userRepository.upsertGoogleUser({
+  const { user, isNew } = await userRepository.upsertGoogleUser({
     googleId: payload.sub,
     email,
     name: payload.name ?? payload.email,
     avatar: payload.picture,
     role,
   });
+  if (isNew) void ProductEvent.create({ name: "signup" }).catch(() => undefined);
+  if (!user) throw new HttpError(500, "Could not create your account");
 
   const effectiveRole = user.role ?? role;
   const token = jwt.sign(

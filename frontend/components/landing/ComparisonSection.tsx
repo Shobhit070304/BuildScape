@@ -30,28 +30,28 @@ function CompareRow({ bad, good }: CompareRowProps) {
 export function ComparisonSection() {
   const comparisons = [
     {
-      bad: "Binge-watching videos while your code editor sits empty",
-      good: "You write every line of code locally across 8 structured milestones",
+      bad: "Jumping into a large project without a clear first step",
+      good: "Follow a project guide and start with a small, defined task",
     },
     {
-      bad: "Copy-pasting snippets you can't explain in technical interviews",
-      good: "Deep mental models, system sequence diagrams, and architecture trade-offs",
+      bad: "Reading a project brief without knowing what to build next",
+      good: "Work through phases and keep your place with task checklists",
     },
     {
-      bad: "App stays trapped on localhost and is forgotten a week later",
-      good: "Every project ends with a live production URL & verifiable GitHub repository",
+      bad: "Losing track of what you finished between sessions",
+      good: "Sign in to save progress on a full project",
     },
     {
-      bad: "Getting stuck when versions mismatch or packages fail to install",
-      good: "Pinned dependencies, strict types, and verified CLI commands that just work",
+      bad: "Not knowing what the project requires before starting",
+      good: "Review the project's prerequisites, tools, and deliverable first",
     },
     {
-      bad: "Building generic toy apps (counters, to-do lists, fake calculators)",
-      good: "Building real systems (pgx Go REST APIs, Spring Boot microservices, FastAPI AI)",
+      bad: "Starting with an account before seeing how the workspace feels",
+      good: "Try a short Node.js sample build without signing up",
     },
     {
-      bad: "No feedback loop — guessing if your code is production-ready",
-      good: "Automated checkpoint tests verify each phase before you advance",
+      bad: "Assuming a checked box means your code was tested",
+      good: "Know that progress is self-reported and run tests in your own project",
     },
   ];
 
@@ -66,10 +66,10 @@ export function ComparisonSection() {
           </span>
         </div>
         <h2 className="font-sans text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-2">
-          Tutorial Hell vs. The BuildScape Standard
+          A clearer way to start building
         </h2>
         <p className="mx-auto max-w-lg text-xs sm:text-sm leading-relaxed text-neutral-400">
-          Traditional tutorials give you passive syntax to memorize. BuildScape gives you production engineering judgment you own.
+          BuildScape gives you a project path and progress tools. You stay responsible for your code and its tests.
         </p>
       </div>
 

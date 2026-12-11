@@ -31,7 +31,11 @@ export const progressRepository = {
   },
 
   findEnrollmentByCertificateId: (certificateId: string) =>
-    UserProjectEnrollment.findOne({ certificateId, isVerified: true })
+    UserProjectEnrollment.findOne({
+      certificateId,
+      isVerified: true,
+      "verificationDetails.commitSha": { $exists: true, $ne: "" },
+    })
       .populate("userId", "name avatar username email")
       .populate("projectId"),
 
@@ -87,6 +91,8 @@ export const progressRepository = {
         commitCount?: number;
         repoOwner?: string;
         repoName?: string;
+        commitSha?: string;
+        checkStatusUrl?: string;
         fingerprintMatched?: string[];
         verifiedChecks?: string[];
       };

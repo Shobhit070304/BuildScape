@@ -31,10 +31,10 @@ export async function FeaturedProjectsSection() {
             </span>
           </div>
           <h2 className="font-sans text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-            Production Systems You Will Build
+            Project guides to explore
           </h2>
           <p className="text-xs sm:text-sm text-neutral-400 mt-1 max-w-xl leading-relaxed">
-            Hands-on architectures with step-by-step milestone tracking, live code verification, and zero tutorial fluff.
+            Choose a guide, review what you need, and build the project in your own environment.
           </p>
         </div>
 

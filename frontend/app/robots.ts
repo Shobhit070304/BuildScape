@@ -8,12 +8,12 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/projects"],
+        allow: ["/", "/projects", "/try"],
         disallow: ["/api/", "/profile", "/admin", "/admin/*", "/projects/*/workspace"],
       },
       {
         userAgent: "Googlebot",
-        allow: ["/", "/projects"],
+        allow: ["/", "/projects", "/try"],
         disallow: ["/api/", "/profile", "/admin", "/admin/*", "/projects/*/workspace"],
       },
     ],

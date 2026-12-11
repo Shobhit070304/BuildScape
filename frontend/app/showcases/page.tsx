@@ -157,14 +157,14 @@ export default function ShowcasesPage() {
                   COMMUNITY SHOWCASE
                 </span>
                 <span className="font-mono text-xs text-neutral-500">
-                  · {showcases.length} verified {showcases.length === 1 ? "build" : "builds"}
+                  · {showcases.length} public {showcases.length === 1 ? "record" : "records"}
                 </span>
               </div>
               <h1 className="font-sans text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-1.5">
-                What real engineers are shipping.
+                Project repositories shared by builders.
               </h1>
               <p className="text-xs sm:text-sm text-neutral-400 max-w-2xl leading-relaxed">
-                Verified implementations built by developers on BuildScape. Every submission features a public repository with passing checkpoints and architecture trees.
+                Browse public repositories with GitHub checks recorded when they were submitted. BuildScape does not independently review the code or deployment.
               </p>
             </div>
 
@@ -273,7 +273,7 @@ export default function ShowcasesPage() {
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 gap-3">
               <Loader2 className="h-7 w-7 animate-spin text-white" />
-              <p className="font-mono text-xs text-neutral-400">Loading verified builds...</p>
+              <p className="font-mono text-xs text-neutral-400">Loading public project records...</p>
             </div>
           ) : filteredShowcases.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -381,7 +381,7 @@ export default function ShowcasesPage() {
                 Be the first builder in the showcase
               </h2>
               <p className="text-xs text-neutral-400 leading-relaxed mb-6 max-w-md mx-auto">
-                No verified community builds have been published yet. Complete any 8-phase project, submit your public GitHub repository, and claim your verified showcase listing.
+                No repository check records have been published yet. Complete a project guide and submit your public GitHub repository to create a record.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <Link href="/projects" className="btn-primary text-xs">

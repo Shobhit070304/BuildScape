@@ -142,10 +142,6 @@ async function seed() {
   await mongoose.connect(uri);
   console.log("✅ Connected to MongoDB");
 
-  // Clear all existing projects
-  const deleted = await Project.deleteMany({});
-  console.log(`🗑  Deleted ${deleted.deletedCount} existing projects\n`);
-
   const dataDir = path.resolve(__dirname, "../../data");
   const readmeFiles = Array.from({ length: 7 }, (_, i) =>
     path.join(dataDir, `README_${i + 1}.md`)
@@ -159,15 +155,23 @@ async function seed() {
     }
     try {
       const projectData = parseReadme(filePath);
-      await Project.create(projectData);
-      console.log(`  ✔ [${projectData.category}] ${projectData.title} — ${projectData.phases.length} phases, ${projectData.phases.reduce((s, p) => s + p.tasks.length, 0)} tasks`);
-      seeded++;
+      const result = await Project.updateOne(
+        { slug: projectData.slug },
+        { $setOnInsert: projectData },
+        { upsert: true }
+      );
+      if (result.upsertedCount > 0) {
+        console.log(`  ✔ Added [${projectData.category}] ${projectData.title} — ${projectData.phases.length} phases`);
+        seeded++;
+      } else {
+        console.log(`  ↷ Kept existing project: ${projectData.title}`);
+      }
     } catch (err) {
       console.error(`  ❌ Failed to seed ${path.basename(filePath)}:`, err);
     }
   }
 
-  console.log(`\n✅ Seeded ${seeded}/7 projects successfully`);
+  console.log(`\n✅ Added ${seeded} missing projects; existing project data was left untouched.`);
   await mongoose.disconnect();
   process.exit(0);
 }
