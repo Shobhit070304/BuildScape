@@ -4,9 +4,13 @@ import { HttpError } from "../services/httpError";
 
 // Project persistence operations.
 export const projectRepository = {
-  list: () => Project.find().select("-phases.content").sort({ createdAt: -1 }),
-  findBySlug: (slug: string) => Project.findOne({ slug }),
-  findPhasesBySlug: (slug: string) => Project.findOne({ slug }, { phases: 1 }),
+  list: () => Project.find().select("-phases.content").sort({ createdAt: -1 }).lean(),
+  findBySlug: (slug: string) => Project.findOne({ slug }).lean(),
+  findPhasesBySlug: (slug: string) => Project.findOne({ slug }, { phases: 1 }).lean(),
+  findMetadataBySlug: (slug: string) =>
+    Project.findOne({ slug })
+      .select("_id slug title phases.id phases.title phases.tasks.id")
+      .lean(),
   create: (values: Partial<IProject>) => Project.create(values),
   updateBySlug: async (slug: string, values: Partial<IProject>) => {
     const project = await Project.findOneAndUpdate({ slug }, { $set: values }, {

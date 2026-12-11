@@ -48,7 +48,10 @@ const EnrollmentSchema = new Schema<IUserProjectEnrollment>(
 
 // One enrollment per user-project pair
 EnrollmentSchema.index({ userId: 1, projectId: 1 }, { unique: true });
+EnrollmentSchema.index({ userId: 1, enrolledAt: -1 });
 EnrollmentSchema.index({ projectId: 1 });
+EnrollmentSchema.index({ isVerified: 1, verifiedAt: -1 });
+EnrollmentSchema.index({ completedAt: 1 });
 EnrollmentSchema.index({ certificateId: 1 }, { unique: true, sparse: true });
 
 export const UserProjectEnrollment = mongoose.model<IUserProjectEnrollment>(

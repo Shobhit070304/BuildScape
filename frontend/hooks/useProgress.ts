@@ -56,7 +56,12 @@ function writeGuestProgress(projectSlug: string, value: GuestProgressSnapshot) {
   }
 }
 
-export function useProgress(projectSlug: string, enabled = true, guestPreview = false) {
+export function useProgress(
+  projectSlug: string,
+  enabled = true,
+  guestPreview = false,
+  optimisticFetch = false
+) {
   const { user, isLoading: authLoading } = useAuth();
 
   const [state, setState] = useState<ProgressState>({
@@ -76,6 +81,22 @@ export function useProgress(projectSlug: string, enabled = true, guestPreview = 
   const phaseSaveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const requestVersion = useRef(0);
   const phaseToggleInFlight = useRef(false);
+  const prefetchedProgressRef = useRef<{
+    slug: string;
+    promise: Promise<Awaited<ReturnType<typeof api.getProgress>>>;
+  } | null>(null);
+
+  // When enabled in workspace, start fetching progress in parallel with getMe() using the httpOnly cookie.
+  useEffect(() => {
+    if (!optimisticFetch || !enabled || guestPreview) {
+      prefetchedProgressRef.current = null;
+      return;
+    }
+    const promise = api.getProgress(projectSlug);
+    // Attach no-op catch so an unauthenticated 401 never triggers an unhandled rejection warning.
+    promise.catch(() => undefined);
+    prefetchedProgressRef.current = { slug: projectSlug, promise };
+  }, [optimisticFetch, enabled, guestPreview, projectSlug]);
 
   const fetchDbProgress = useCallback(async () => {
     if (!user || !enabled || guestPreview) return;
@@ -83,7 +104,13 @@ export function useProgress(projectSlug: string, enabled = true, guestPreview = 
     const requestId = ++requestVersion.current;
 
     try {
-      const data = await api.getProgress(projectSlug);
+      const prefetched =
+        prefetchedProgressRef.current?.slug === projectSlug
+          ? prefetchedProgressRef.current.promise
+          : null;
+      prefetchedProgressRef.current = null;
+
+      const data = await (prefetched ?? api.getProgress(projectSlug));
       if (requestId !== requestVersion.current) return;
       setState({
         ownerId,
@@ -143,7 +170,6 @@ export function useProgress(projectSlug: string, enabled = true, guestPreview = 
       return () => { cancelled = true; };
     }
     // Refresh after authentication changes; state updates follow the network response.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchDbProgress();
   }, [authLoading, fetchDbProgress, enabled, guestPreview, projectSlug]);
 
@@ -187,33 +213,40 @@ export function useProgress(projectSlug: string, enabled = true, guestPreview = 
       }
 
       try {
-        if (isNowCompleting) {
-          await api.completePhase(projectSlug, phaseId);
+        const res = isNowCompleting
+          ? await api.completePhase(projectSlug, phaseId)
+          : await api.uncompletePhase(projectSlug, phaseId);
+
+        if (requestId === requestVersion.current && Array.isArray(res.completedPhases)) {
+          const nextCompletedPhases = res.completedPhases.map((p) => p.phaseId);
+          setState((prev) => ({
+            ...prev,
+            currentPhaseIndex: res.currentPhaseIndex ?? prev.currentPhaseIndex,
+            completed: nextCompletedPhases,
+            completedTasks: res.completedTasks ?? prev.completedTasks,
+          }));
         } else {
-          await api.uncompletePhase(projectSlug, phaseId);
-        }
-        // The write succeeded, so keep its optimistic state even if the follow-up
-        // read briefly fails; a later refresh can reconcile the remaining fields.
-        try {
-          const fresh = await api.getProgress(projectSlug);
-          if (requestId === requestVersion.current) {
-            setState({
-              ownerId: user?.id || null,
-              enrolled: fresh.enrolled,
-              currentPhaseIndex: fresh.currentPhaseIndex,
-              completed: fresh.completedPhases.map((p) => p.phaseId),
-              completedTasks: fresh.completedTasks || {},
-              isVerified: Boolean(fresh.isVerified),
-              verifiedAt: fresh.verifiedAt || null,
-              certificateId: fresh.certificateId || null,
-              githubRepoUrl: fresh.githubRepoUrl || null,
-              liveDemoUrl: fresh.liveDemoUrl || null,
-              hydrated: true,
-              loadError: null,
-            });
+          try {
+            const fresh = await api.getProgress(projectSlug);
+            if (requestId === requestVersion.current) {
+              setState({
+                ownerId: user?.id || null,
+                enrolled: fresh.enrolled,
+                currentPhaseIndex: fresh.currentPhaseIndex,
+                completed: fresh.completedPhases.map((p) => p.phaseId),
+                completedTasks: fresh.completedTasks || {},
+                isVerified: Boolean(fresh.isVerified),
+                verifiedAt: fresh.verifiedAt || null,
+                certificateId: fresh.certificateId || null,
+                githubRepoUrl: fresh.githubRepoUrl || null,
+                liveDemoUrl: fresh.liveDemoUrl || null,
+                hydrated: true,
+                loadError: null,
+              });
+            }
+          } catch (refreshError) {
+            console.error("Phase progress was saved, but the follow-up refresh failed:", refreshError);
           }
-        } catch (refreshError) {
-          console.error("Phase progress was saved, but the follow-up refresh failed:", refreshError);
         }
         return true;
       } catch (err) {

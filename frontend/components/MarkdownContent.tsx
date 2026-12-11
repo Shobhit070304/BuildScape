@@ -1,13 +1,21 @@
 "use client";
 
-import { Children, isValidElement, useState } from "react";
+import { Children, isValidElement, memo, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { Check, Copy } from "lucide-react";
-import { MermaidDiagram } from "@/components/MermaidDiagram";
+
+const MermaidDiagram = dynamic(
+  () => import("@/components/MermaidDiagram").then((m) => m.MermaidDiagram),
+  { ssr: false }
+);
+
+const REMARK_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS = [rehypeHighlight];
 
 function getText(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -124,7 +132,7 @@ const components: Components = {
   },
 };
 
-export function MarkdownContent({
+export const MarkdownContent = memo(function MarkdownContent({
   children,
   className = "",
 }: {
@@ -134,12 +142,12 @@ export function MarkdownContent({
   return (
     <div className={`prose min-w-0 max-w-none break-words ${className}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
         components={components}
       >
         {children}
       </ReactMarkdown>
     </div>
   );
-}
+});

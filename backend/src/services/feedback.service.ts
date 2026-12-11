@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { feedbackRepository } from "../repositories/feedback.repository";
 import { progressRepository } from "../repositories/progress.repository";
-import { projectRepository } from "../repositories/projects.repository";
+import { projectsService } from "./projects.service";
 import { HttpError } from "./httpError";
 
 const categories = ["outdated", "broken", "unclear", "other"] as const;
@@ -9,8 +9,7 @@ const statuses = ["open", "in_review", "resolved"] as const;
 
 export const feedbackService = {
   async getPhaseContext(userId: string, slug: string, phaseId: string) {
-    const project = await projectRepository.findPhasesBySlug(slug);
-    if (!project) throw new HttpError(404, "Project not found");
+    const project = await projectsService.getMetadataBySlug(slug);
     if (!project.phases.some((phase) => phase.id === phaseId)) throw new HttpError(404, "Phase not found");
     if (!await progressRepository.findEnrollment(userId, project._id)) {
       throw new HttpError(403, "Enroll in this project to use phase notes and reports");

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { fetchProjectBySlugFromDb } from "@/lib/projects";
 import { ProjectWorkspaceView } from "@/components/ProjectWorkspaceView";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 interface PageProps {
   params: Promise<{ slug: string }>;

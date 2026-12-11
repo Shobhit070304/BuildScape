@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { GoogleLogin } from "@react-oauth/google";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { ArrowLeft, AlertCircle, Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Logo } from "@/components/Logo";
@@ -45,13 +45,13 @@ export function LoginContent() {
 
   return (
     <div className="relative min-h-screen w-full bg-[#050507] text-white selection:bg-indigo-500/30 selection:text-indigo-200 flex items-center justify-center p-3 sm:p-4 lg:p-6 overflow-x-hidden">
-      {/* Background ambient lighting */}
+      {/* Background ambient lighting (pure radial gradients, no heavy CSS blur filters) */}
       <div
-        className="pointer-events-none fixed top-1/4 left-1/4 h-[400px] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.06)_0%,transparent_70%)] blur-[100px]"
+        className="pointer-events-none fixed top-1/4 left-1/4 h-[400px] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.06)_0%,transparent_70%)]"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none fixed bottom-1/4 right-1/4 h-[400px] w-[400px] translate-x-1/2 translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.05)_0%,transparent_70%)] blur-[100px]"
+        className="pointer-events-none fixed bottom-1/4 right-1/4 h-[400px] w-[400px] translate-x-1/2 translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.05)_0%,transparent_70%)]"
         aria-hidden="true"
       />
 
@@ -84,7 +84,7 @@ export function LoginContent() {
             <div className="mt-6 mb-2 flex flex-col items-center justify-center w-full">
               <div className="flex justify-center items-center">
                 <div className="rounded-full bg-white p-0.5 shadow-md transition-transform hover:scale-[1.01]">
-                  <GoogleLogin
+                  <GoogleSignInButton
                     onSuccess={(res) => {
                       if (res.credential) void handleGoogleSuccess(res.credential);
                     }}

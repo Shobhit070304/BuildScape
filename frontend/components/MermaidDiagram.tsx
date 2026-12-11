@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useRef, useCallback } from "react";
+import { memo, useEffect, useId, useState, useRef, useCallback } from "react";
 import {
   Copy,
   Check,
@@ -18,6 +18,23 @@ import {
   Move,
 } from "lucide-react";
 
+let mermaidInitialized = false;
+
+const MermaidSvgCanvas = memo(function MermaidSvgCanvas({
+  svgHtml,
+  className,
+}: {
+  svgHtml: string;
+  className: string;
+}) {
+  return (
+    <div
+      className={className}
+      dangerouslySetInnerHTML={{ __html: svgHtml }}
+    />
+  );
+});
+
 interface MermaidDiagramProps {
   chart: string;
 }
@@ -31,15 +48,44 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
   const [copiedSvg, setCopiedSvg] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
-  // Pan & Zoom state
+  // Pan & Zoom state (refs avoid 60fps React re-renders during drag/wheel)
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const dragStartRef = useRef({ x: 0, y: 0 });
+  const isDraggingRef = useRef(false);
+  const modalTransformRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
 
   const rawId = useId();
   const diagramId = `mermaid-${rawId.replace(/[^a-zA-Z0-9]/g, "")}`;
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  const applyTransformImmediate = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (modalTransformRef.current) {
+        modalTransformRef.current.style.transform = `translate(${panRef.current.x}px, ${panRef.current.y}px) scale(${zoomRef.current})`;
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    panRef.current = pan;
+    zoomRef.current = zoom;
+    if (modalTransformRef.current) {
+      modalTransformRef.current.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+    }
+  }, [pan, zoom]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,25 +116,28 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
           throw new Error("Mermaid library could not be loaded");
         }
 
-        mermaid.initialize({
-          startOnLoad: false,
-          theme: "dark",
-          themeVariables: {
-            darkMode: true,
-            background: "#0A0A0E",
-            mainBkg: "#0E0E14",
-            nodeBorder: "#FFFFFF",
-            clusterBkg: "#07070A",
-            clusterBorder: "#27272A",
-            titleColor: "#FFFFFF",
-            edgeLabelBackground: "#18181B",
-            lineColor: "#A1A1AA",
-            textColor: "#FFFFFF",
-            fontFamily: "ui-sans-serif, system-ui, sans-serif",
-            fontSize: "14px",
-          },
-          securityLevel: "loose",
-        });
+        if (!mermaidInitialized) {
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: "dark",
+            themeVariables: {
+              darkMode: true,
+              background: "#0A0A0E",
+              mainBkg: "#0E0E14",
+              nodeBorder: "#FFFFFF",
+              clusterBkg: "#07070A",
+              clusterBorder: "#27272A",
+              titleColor: "#FFFFFF",
+              edgeLabelBackground: "#18181B",
+              lineColor: "#A1A1AA",
+              textColor: "#FFFFFF",
+              fontFamily: "ui-sans-serif, system-ui, sans-serif",
+              fontSize: "14px",
+            },
+            securityLevel: "loose",
+          });
+          mermaidInitialized = true;
+        }
 
         const cleanChart = chart.trim().replace(/^```mermaid\s*/i, "").replace(/```$/, "").trim();
         const { svg } = await mermaid.render(diagramId, cleanChart);
@@ -137,54 +186,64 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
   // Pan Mouse Handlers
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return; // Primary click only
+    isDraggingRef.current = true;
     setIsDragging(true);
-    setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
-  }, [pan]);
+    dragStartRef.current = { x: e.clientX - panRef.current.x, y: e.clientY - panRef.current.y };
+  }, []);
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    if (!isDragging) return;
-    setPan({
-      x: e.clientX - dragStart.x,
-      y: e.clientY - dragStart.y,
-    });
-  }, [isDragging, dragStart]);
+    if (!isDraggingRef.current) return;
+    panRef.current = {
+      x: e.clientX - dragStartRef.current.x,
+      y: e.clientY - dragStartRef.current.y,
+    };
+    applyTransformImmediate();
+  }, [applyTransformImmediate]);
 
   const handleMouseUp = useCallback(() => {
+    if (!isDraggingRef.current) return;
+    isDraggingRef.current = false;
     setIsDragging(false);
+    setPan({ ...panRef.current });
   }, []);
 
   // Pan Touch Handlers
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 1) {
+      isDraggingRef.current = true;
       setIsDragging(true);
-      setDragStart({
-        x: e.touches[0].clientX - pan.x,
-        y: e.touches[0].clientY - pan.y,
-      });
+      dragStartRef.current = {
+        x: e.touches[0].clientX - panRef.current.x,
+        y: e.touches[0].clientY - panRef.current.y,
+      };
     }
-  }, [pan]);
+  }, []);
 
   const handleTouchMove = useCallback((e: React.TouchEvent) => {
-    if (!isDragging || e.touches.length !== 1) return;
-    setPan({
-      x: e.touches[0].clientX - dragStart.x,
-      y: e.touches[0].clientY - dragStart.y,
-    });
-  }, [isDragging, dragStart]);
+    if (!isDraggingRef.current || e.touches.length !== 1) return;
+    panRef.current = {
+      x: e.touches[0].clientX - dragStartRef.current.x,
+      y: e.touches[0].clientY - dragStartRef.current.y,
+    };
+    applyTransformImmediate();
+  }, [applyTransformImmediate]);
 
   const handleTouchEnd = useCallback(() => {
+    if (!isDraggingRef.current) return;
+    isDraggingRef.current = false;
     setIsDragging(false);
+    setPan({ ...panRef.current });
   }, []);
 
   // Wheel Zoom Handler
   const handleWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
     const zoomFactor = e.deltaY < 0 ? 1.15 : 0.87;
-    setZoom((prev) => {
-      const next = prev * zoomFactor;
-      return Math.min(Math.max(Number(next.toFixed(2)), 0.25), 4.0);
-    });
-  }, []);
+    const next = Math.min(Math.max(Number((zoomRef.current * zoomFactor).toFixed(2)), 0.25), 4.0);
+    zoomRef.current = next;
+    applyTransformImmediate();
+    setZoom(next);
+  }, [applyTransformImmediate]);
 
   // Reset Zoom & Pan
   const handleResetView = () => {
@@ -376,9 +435,13 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
           >
             <div
               style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
-              className="transition-transform duration-150 [&_svg]:min-w-150 sm:[&_svg]:min-w-190 [&_svg]:max-w-none [&_svg]:h-auto flex justify-center pointer-events-none"
-              dangerouslySetInnerHTML={{ __html: svgHtml }}
-            />
+              className="transition-transform duration-150"
+            >
+              <MermaidSvgCanvas
+                svgHtml={svgHtml}
+                className="[&_svg]:min-w-150 sm:[&_svg]:min-w-190 [&_svg]:max-w-none [&_svg]:h-auto flex justify-center pointer-events-none"
+              />
+            </div>
             {/* Click-to-interact hover overlay hint */}
             <div className="absolute bottom-3 right-3 opacity-0 group-hover/diagram:opacity-100 transition-opacity bg-black/70 backdrop-blur-md border border-white/10 rounded-lg px-2.5 py-1 text-[10px] font-mono text-neutral-300 flex items-center gap-1.5 pointer-events-none">
               <Move className="h-3 w-3 text-emerald-400" />
@@ -470,14 +533,19 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
 
             {/* Transformed SVG Container */}
             <div
+              ref={modalTransformRef}
               style={{
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 transformOrigin: "center center",
                 transition: isDragging ? "none" : "transform 0.08s ease-out",
+                willChange: isDragging ? "transform" : undefined,
               }}
-              className="[&_svg]:min-w-212.5 sm:[&_svg]:min-w-275 [&_svg]:max-w-none [&_svg]:h-auto flex justify-center pointer-events-none drop-shadow-2xl"
-              dangerouslySetInnerHTML={{ __html: svgHtml }}
-            />
+            >
+              <MermaidSvgCanvas
+                svgHtml={svgHtml}
+                className="[&_svg]:min-w-212.5 sm:[&_svg]:min-w-275 [&_svg]:max-w-none [&_svg]:h-auto flex justify-center pointer-events-none drop-shadow-2xl"
+              />
+            </div>
 
             {/* Bottom HUD: Floating Controls Pill */}
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0A0A0E]/90 p-1.5 shadow-2xl backdrop-blur-md">

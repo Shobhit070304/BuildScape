@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
-import { fetchProjectBySlugFromDb } from "@/lib/projects";
+import { fetchFeaturedProjectsFromDb } from "@/lib/projects";
 import { ProjectCard } from "@/components/ProjectCard";
 
 const FEATURED_SLUGS = [
@@ -11,13 +11,7 @@ const FEATURED_SLUGS = [
 ];
 
 export async function FeaturedProjectsSection() {
-  const resolved = await Promise.all(
-    FEATURED_SLUGS.map(async (slug) => {
-      const p = await fetchProjectBySlugFromDb(slug);
-      return p ?? null;
-    })
-  );
-  const projects = resolved.filter((p): p is NonNullable<typeof p> => p !== null);
+  const projects = await fetchFeaturedProjectsFromDb(FEATURED_SLUGS);
 
   return (
     <section id="projects" className="py-20 sm:py-24 border-b border-white/[0.08] scroll-mt-24">

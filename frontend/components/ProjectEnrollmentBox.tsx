@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { GoogleLogin } from "@react-oauth/google";
 import {
   Clock,
   Layers,
@@ -17,6 +17,11 @@ import type { Project } from "@/lib/projects";
 import { useAuth } from "@/context/AuthContext";
 import type { ProgressController } from "@/hooks/useProgress";
 import { api } from "@/lib/api";
+
+const GoogleSignInButton = dynamic(
+  () => import("@/components/GoogleSignInButton").then((m) => m.GoogleSignInButton),
+  { ssr: false }
+);
 
 interface ProjectEnrollmentBoxProps {
   project: Project;
@@ -113,7 +118,7 @@ export function ProjectEnrollmentBox({ project, progress }: ProjectEnrollmentBox
             </p>
           </div>
           <div className="w-full flex justify-center py-1">
-            <GoogleLogin
+            <GoogleSignInButton
               onSuccess={(credentialResponse) => {
                 if (credentialResponse.credential) {
                   void login(credentialResponse.credential);

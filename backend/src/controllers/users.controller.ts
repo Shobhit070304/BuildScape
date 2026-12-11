@@ -98,15 +98,34 @@ export const getUserActivity = asyncHandler(async (req, res) => {
     throw new HttpError(404, "User profile not found");
   }
 
-  const [milestones, phaseProgress, enrollments, discussions, comments] = await Promise.all([
-    UserMilestoneTaskProgress.find({ userId: user._id }).select("completedAt").lean(),
-    UserTaskProgress.find({ userId: user._id }).select("completedAt").lean(),
+  const [milestoneDays, phaseDays, enrollments, discussionDays, commentDays] = await Promise.all([
+    UserMilestoneTaskProgress.aggregate<{ _id: string; count: number }>([
+      { $match: { userId: user._id, completedAt: { $ne: null } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$completedAt", timezone: "UTC" } }, count: { $sum: 1 } } },
+    ]),
+    UserTaskProgress.aggregate<{ _id: string; count: number }>([
+      { $match: { userId: user._id, completedAt: { $ne: null } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$completedAt", timezone: "UTC" } }, count: { $sum: 1 } } },
+    ]),
     UserProjectEnrollment.find({ userId: user._id }).select("enrolledAt completedAt").lean(),
-    Discussion.find({ author: user._id }).select("createdAt").lean(),
-    DiscussionComment.find({ author: user._id }).select("createdAt").lean(),
+    Discussion.aggregate<{ _id: string; count: number }>([
+      { $match: { author: user._id, createdAt: { $ne: null } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "UTC" } }, count: { $sum: 1 } } },
+    ]),
+    DiscussionComment.aggregate<{ _id: string; count: number }>([
+      { $match: { author: user._id, createdAt: { $ne: null } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "UTC" } }, count: { $sum: 1 } } },
+    ]),
   ]);
 
   const dailyCounts: Record<string, number> = {};
+
+  const addAggregatedCounts = (rows: Array<{ _id: string; count: number }>) => {
+    for (const row of rows) {
+      if (!row._id) continue;
+      dailyCounts[row._id] = (dailyCounts[row._id] || 0) + row.count;
+    }
+  };
 
   const recordDate = (d: Date | undefined | null) => {
     if (!d) return;
@@ -116,14 +135,14 @@ export const getUserActivity = asyncHandler(async (req, res) => {
     dailyCounts[key] = (dailyCounts[key] || 0) + 1;
   };
 
-  milestones.forEach((m) => recordDate(m.completedAt));
-  phaseProgress.forEach((p) => recordDate(p.completedAt));
+  addAggregatedCounts(milestoneDays);
+  addAggregatedCounts(phaseDays);
   enrollments.forEach((e) => {
     recordDate(e.enrolledAt);
     if (e.completedAt) recordDate(e.completedAt);
   });
-  discussions.forEach((d) => recordDate(d.createdAt));
-  comments.forEach((c) => recordDate(c.createdAt));
+  addAggregatedCounts(discussionDays);
+  addAggregatedCounts(commentDays);
 
   // Build calendar for the past 365 days (ending today)
   const now = new Date();

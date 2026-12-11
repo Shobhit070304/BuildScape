@@ -9,14 +9,20 @@ import { api, type GlobalReviewItem } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { ReviewModal } from "@/components/ReviewModal";
 
-export function ReviewsSection() {
+interface ReviewsSectionProps {
+  initialReviews?: GlobalReviewItem[];
+}
+
+export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
   const router = useRouter();
   const { user } = useAuth();
-  const [reviews, setReviews] = useState<GlobalReviewItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const hasInitial = initialReviews !== undefined;
+  const [reviews, setReviews] = useState<GlobalReviewItem[]>(initialReviews ?? []);
+  const [loading, setLoading] = useState(!hasInitial);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   useEffect(() => {
+    if (hasInitial && initialReviews.length > 0) return;
     let cancelled = false;
     api
       .getGlobalReviews()
@@ -35,7 +41,7 @@ export function ReviewsSection() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasInitial, initialReviews]);
 
   const handleReviewUpdated = (newReview: GlobalReviewItem) => {
     setReviews((prev) => {
@@ -60,7 +66,7 @@ export function ReviewsSection() {
     <section className="relative py-20 sm:py-28 overflow-hidden">
       {/* Soft atmospheric gradient glow behind reviews */}
       <div
-        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-125 w-full max-w-5xl rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.06)_0%,rgba(168,85,247,0.03)_40%,transparent_70%)] blur-[100px]"
+        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-125 w-full max-w-5xl rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.06)_0%,rgba(168,85,247,0.03)_40%,transparent_70%)]"
         aria-hidden="true"
       />
 

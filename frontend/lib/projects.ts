@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { ApiProject } from "@/lib/api";
 import { getApiUrl } from "@/lib/api";
 
@@ -65,13 +66,13 @@ export function mapApiProject(p: ApiProject): Project {
 }
 
 /**
- * Fetch all projects from MongoDB API.
+ * Fetch all projects from MongoDB API (revalidates every 5 minutes, deduped per request).
  */
-export async function fetchProjectsFromDb(): Promise<Project[]> {
-  const apiUrl = getApiUrl();
+export const fetchProjectsFromDb = cache(async (): Promise<Project[]> => {
   try {
+    const apiUrl = getApiUrl();
     const res = await fetch(`${apiUrl}/api/projects`, {
-      cache: "no-store",
+      next: { revalidate: 300 },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -82,16 +83,37 @@ export async function fetchProjectsFromDb(): Promise<Project[]> {
     console.warn("⚠️ [BuildScape] Could not load projects from DB API.", err);
   }
   return [];
-}
+});
 
 /**
- * Fetch a single project with full phase content from MongoDB API.
+ * Fetch a subset of project summaries by slug in a single request (without phase markdown content).
  */
-export async function fetchProjectBySlugFromDb(slug: string): Promise<Project | undefined> {
-  const apiUrl = getApiUrl();
+export const fetchFeaturedProjectsFromDb = cache(async (slugs: readonly string[]): Promise<Project[]> => {
+  if (slugs.length === 0) return [];
   try {
-    const res = await fetch(`${apiUrl}/api/projects/${slug}`, {
-      cache: "no-store",
+    const apiUrl = getApiUrl();
+    const res = await fetch(`${apiUrl}/api/projects?slugs=${encodeURIComponent(slugs.join(","))}`, {
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.projects && Array.isArray(data.projects)) {
+      return (data.projects as ApiProject[]).map(mapApiProject);
+    }
+  } catch (err) {
+    console.warn("⚠️ [BuildScape] Could not load featured projects from DB API.", err);
+  }
+  return [];
+});
+
+/**
+ * Fetch a single project with full phase content from MongoDB API (revalidates every 5 minutes, deduped per request).
+ */
+export const fetchProjectBySlugFromDb = cache(async (slug: string): Promise<Project | undefined> => {
+  try {
+    const apiUrl = getApiUrl();
+    const res = await fetch(`${apiUrl}/api/projects/${encodeURIComponent(slug)}`, {
+      next: { revalidate: 300 },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -102,7 +124,7 @@ export async function fetchProjectBySlugFromDb(slug: string): Promise<Project | 
     console.warn(`⚠️ [BuildScape] Could not load project "${slug}" from DB API.`, err);
   }
   return undefined;
-}
+});
 
 export const DIFFICULTY_ORDER: Record<string, number> = {
   Beginner: 0,

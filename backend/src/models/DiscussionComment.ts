@@ -27,6 +27,7 @@ const DiscussionCommentSchema = new Schema<IDiscussionComment>(
 );
 
 DiscussionCommentSchema.index({ discussionId: 1, createdAt: 1 });
+DiscussionCommentSchema.index({ author: 1, isAcceptedSolution: 1 });
 
 export const DiscussionComment = mongoose.model<IDiscussionComment>(
   "DiscussionComment",

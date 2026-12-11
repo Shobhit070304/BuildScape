@@ -19,9 +19,9 @@ export function HeroSection() {
       {/* ── Atmospheric Full-Screen Radial Ambient Glow & Grid ── */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         {/* Strong Primary Violet / Indigo Core Glow */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[700px] w-[1200px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(99,102,241,0.20),rgba(147,51,234,0.12)_35%,rgba(56,189,248,0.06)_60%,transparent_75%)] blur-[100px] animate-pulse-slow" />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[700px] w-[1200px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(99,102,241,0.20),rgba(147,51,234,0.12)_35%,rgba(56,189,248,0.06)_60%,transparent_75%)] animate-pulse-slow" />
         {/* Secondary Titanium Ambient Bloom */}
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[450px] w-[850px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.08),rgba(129,140,248,0.15)_45%,transparent_70%)] blur-[80px]" />
+        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[450px] w-[850px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.08),rgba(129,140,248,0.15)_45%,transparent_70%)]" />
         {/* Precision Background Dot Grid with Mask */}
         <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.09)_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_45%,#000_65%,transparent_100%)] opacity-80" />
       </div>

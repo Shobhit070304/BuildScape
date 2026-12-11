@@ -31,7 +31,7 @@ export function WorkspaceEnrollmentGuard({
 }: WorkspaceEnrollmentGuardProps) {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
-  const progress = useProgress(project.slug, true, allowGuestPreview);
+  const progress = useProgress(project.slug, true, allowGuestPreview, !allowGuestPreview);
   const { enrolled, hydrated, loadError, refreshProgress } = progress;
   const deniedReason = !user
     ? "Authentication required. Please sign in and enroll to access this workspace."

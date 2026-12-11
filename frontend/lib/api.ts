@@ -231,13 +231,24 @@ export const api = {
     }),
 
   completePhase: (slug: string, phaseId: string) =>
-    request<{ success: boolean }>(
+    request<{
+      success: boolean;
+      currentPhaseIndex?: number;
+      completedAt?: string;
+      completedPhases?: { phaseId: string; completedAt: string }[];
+      completedTasks?: Record<string, string[]>;
+    }>(
       `/api/projects/${slug}/phases/${phaseId}/complete`,
       { method: "POST" }
     ),
 
   uncompletePhase: (slug: string, phaseId: string) =>
-    request<{ success: boolean }>(
+    request<{
+      success: boolean;
+      currentPhaseIndex?: number;
+      completedPhases?: { phaseId: string; completedAt: string }[];
+      completedTasks?: Record<string, string[]>;
+    }>(
       `/api/projects/${slug}/phases/${phaseId}/complete`,
       { method: "DELETE" }
     ),

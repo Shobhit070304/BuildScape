@@ -56,6 +56,7 @@ export const getGlobalReviews = asyncHandler(async (_req, res) => {
     300 // 5 minutes cache
   );
 
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   res.json(result);
 });
 

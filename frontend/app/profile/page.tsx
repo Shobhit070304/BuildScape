@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from "react";
 import type { FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
-import { GoogleLogin } from "@react-oauth/google";
 import {
   LogOut,
   ArrowRight,
@@ -33,6 +33,11 @@ import {
 } from "@/lib/api";
 import { TechIcon } from "@/components/TechBadge";
 
+const GoogleSignInButton = dynamic(
+  () => import("@/components/GoogleSignInButton").then((m) => m.GoogleSignInButton),
+  { ssr: false }
+);
+
 const STATUS_STYLES: Record<
   CurriculumIssueStatus,
   { label: string; badge: string }
@@ -48,6 +53,7 @@ export default function ProfilePage() {
   const [loadingEnrollments, setLoadingEnrollments] = useState(false);
   const [issues, setIssues] = useState<UserReportedIssue[]>([]);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   // Review & Saved projects state
   const [myReview, setMyReview] = useState<{
@@ -230,7 +236,7 @@ export default function ProfilePage() {
                 Sign in with Google to view your active projects and developer stats.
               </p>
               <div className="flex justify-center scale-95 origin-center">
-                <GoogleLogin
+                <GoogleSignInButton
                   onSuccess={(res) => {
                     if (res.credential) void login(res.credential);
                   }}
@@ -640,15 +646,42 @@ export default function ProfilePage() {
                     <span>View Public Profile</span>
                   </Link>
 
+                  {user.role === "admin" && (
+                    <Link
+                      href="/admin"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs text-neutral-200 hover:bg-white/4 hover:text-white transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>Admin Portal</span>
+                      </span>
+                      <span className="rounded border border-emerald-500/30 bg-emerald-950/40 px-1.5 py-0.2 font-mono text-[9px] uppercase text-emerald-300">
+                        Admin
+                      </span>
+                    </Link>
+                  )}
+
                   <div className="border-t border-white/6 pt-2 mt-2">
                     <button
                       type="button"
-                      onClick={() => void logout()}
+                      onClick={async () => {
+                        setLogoutError(null);
+                        try {
+                          await logout();
+                        } catch {
+                          setLogoutError("Could not sign out. Please try again.");
+                        }
+                      }}
                       className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-neutral-400 hover:bg-red-950/20 hover:text-red-300 transition-colors cursor-pointer"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       <span>Sign out</span>
                     </button>
+                    {logoutError && (
+                      <p role="alert" className="mt-1 px-2.5 text-[11px] text-rose-400">
+                        {logoutError}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

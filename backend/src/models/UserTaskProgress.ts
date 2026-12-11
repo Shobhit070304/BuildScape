@@ -22,6 +22,7 @@ TaskProgressSchema.index(
   { userId: 1, projectId: 1, phaseId: 1 },
   { unique: true }
 );
+TaskProgressSchema.index({ projectId: 1, phaseId: 1 });
 
 export const UserTaskProgress = mongoose.model<IUserTaskProgress>(
   "UserTaskProgress",
