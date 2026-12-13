@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Logo } from "@/components/Logo";
+import { NotificationBell } from "@/components/NotificationBell";
 
 const NAV_LINKS = [
   { href: "/projects", label: "Projects", match: (p: string) => p.startsWith("/projects") },
@@ -82,28 +83,31 @@ export function Navbar() {
           {isLoading ? (
             <div className="h-8 w-20 animate-pulse rounded-lg bg-white/[0.06]" />
           ) : user ? (
-            <Link
-              href="/profile"
-              className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] pl-1.5 pr-3 py-1 transition-all hover:border-white/25 hover:bg-white/[0.08]"
-              title="Profile & Settings"
-            >
-              {user.avatar ? (
-                <Image
-                  src={user.avatar}
-                  alt={user.name}
-                  width={22}
-                  height={22}
-                  className="rounded-full object-cover ring-1 ring-white/15"
-                />
-              ) : (
-                <div className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-black">
-                  {user.name[0]?.toUpperCase()}
-                </div>
-              )}
-              <span className="max-w-24 truncate text-xs font-medium text-neutral-200">
-                {user.name.split(" ")[0]}
-              </span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <NotificationBell />
+              <Link
+                href="/profile"
+                className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] pl-1.5 pr-3 py-1 transition-all hover:border-white/25 hover:bg-white/[0.08]"
+                title="Profile & Settings"
+              >
+                {user.avatar ? (
+                  <Image
+                    src={user.avatar}
+                    alt={user.name}
+                    width={22}
+                    height={22}
+                    className="rounded-full object-cover ring-1 ring-white/15"
+                  />
+                ) : (
+                  <div className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-black">
+                    {user.name[0]?.toUpperCase()}
+                  </div>
+                )}
+                <span className="max-w-24 truncate text-xs font-medium text-neutral-200">
+                  {user.name.split(" ")[0]}
+                </span>
+              </Link>
+            </div>
           ) : (
             <Link
               href="/login"

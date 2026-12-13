@@ -36,7 +36,7 @@ export const feedbackRepository = {
   updateIssueStatus: (id: Types.ObjectId, status: CurriculumIssueStatus) =>
     CurriculumIssue.findByIdAndUpdate(id, { $set: { status } }, { returnDocument: "after", runValidators: true })
       .populate("projectId", "slug title")
-      .populate("userId", "name username"),
+      .populate("userId", "name username email emailNotifications"),
   deleteProjectFeedback: async (projectId: Types.ObjectId, session: ClientSession) => {
     await UserPhaseNote.deleteMany({ projectId }, { session });
     await CurriculumIssue.deleteMany({ projectId }, { session });

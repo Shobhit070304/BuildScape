@@ -19,6 +19,8 @@ import usersRouter from "./routes/users";
 import discussionsRouter from "./routes/discussions";
 import reviewsRouter from "./routes/reviews";
 import analyticsRouter from "./routes/analytics";
+import notificationsRouter from "./routes/notifications";
+import supportRouter from "./routes/support";
 
 validateEnv();
 
@@ -51,6 +53,8 @@ app.use("/api/users", usersRouter);
 app.use("/api/discussions", discussionsRouter);
 app.use("/api/reviews", reviewsRouter);
 app.use("/api/analytics", analyticsRouter);
+app.use("/api/notifications", notificationsRouter);
+app.use("/api/support", supportRouter);
 
 // Error handling (must be last)
 app.use(notFound);

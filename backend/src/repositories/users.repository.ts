@@ -38,6 +38,7 @@ export const userRepository = {
       portfolioUrl?: string;
       linkedinUrl?: string;
       skills?: string[];
+      emailNotifications?: boolean;
     }
   ) =>
     User.findByIdAndUpdate(

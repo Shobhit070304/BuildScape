@@ -16,6 +16,7 @@ export interface IUser {
   skills?: string[];
   savedProjects?: string[];
   role: "user" | "admin";
+  emailNotifications?: boolean;
   tokenValidAfter?: Date;
   createdAt?: Date;
   updatedAt?: Date;
@@ -38,6 +39,7 @@ const UserSchema = new Schema<IUser>(
     skills: { type: [String], default: [] },
     savedProjects: { type: [String], default: [] },
     role: { type: String, enum: ["user", "admin"], default: "user" },
+    emailNotifications: { type: Boolean, default: true },
     tokenValidAfter: { type: Date },
   },
   { timestamps: true }

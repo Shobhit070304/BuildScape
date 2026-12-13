@@ -49,7 +49,7 @@ export const googleAuth = asyncHandler(async (req, res) => {
   }
   const result = await loginWithGoogle(credential, extractRequestMeta(req));
   setSessionCookie(res, result.token);
-  res.json({ user: result.user });
+  res.json({ user: result.user, isNew: result.isNew });
 });
 
 export const githubAuthStart = asyncHandler(async (req, res) => {
@@ -95,7 +95,11 @@ export const githubAuthCallback = asyncHandler(async (req, res) => {
     if (result.token) {
       setSessionCookie(res, result.token);
     }
-    res.redirect(302, `${frontendOrigin}${result.redirectPath}`);
+    const separator = result.redirectPath.includes("?") ? "&" : "?";
+    const destination = result.isNew
+      ? `${frontendOrigin}${result.redirectPath}${separator}welcome=1`
+      : `${frontendOrigin}${result.redirectPath}`;
+    res.redirect(302, destination);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "GitHub authentication failed.";
     res.redirect(302, `${frontendOrigin}/login?authError=${encodeURIComponent(msg)}`);

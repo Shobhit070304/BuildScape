@@ -21,6 +21,7 @@ import {
   Clock,
   Check,
   MessageSquare,
+  Download,
 } from "lucide-react";
 import type { Project, Phase } from "@/lib/projects";
 import type { ProgressController } from "@/hooks/useProgress";
@@ -214,6 +215,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
   const [noteLoading, setNoteLoading] = useState(false);
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteMessage, setNoteMessage] = useState("");
+  const [noteMode, setNoteMode] = useState<"write" | "preview">("write");
   const [issueOpen, setIssueOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [issueCategory, setIssueCategory] = useState<CurriculumIssueCategory>("unclear");
@@ -387,6 +389,20 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
       if (!window.confirm("You have unsaved changes in your note. Discard them?")) return;
     }
     setNotesOpen(false);
+  };
+
+  const exportNoteMarkdown = () => {
+    if (!activePhase || !note.trim()) return;
+    const header = `# ${project.title} — ${activePhase.title}\n\n`;
+    const blob = new Blob([header + note], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${project.slug}-${activePhase.id}-notes.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const submitIssue = async (event: FormEvent<HTMLFormElement>) => {
@@ -777,9 +793,41 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
 
             {notesOpen && enrolled && (
               <WorkspaceDialog title="My notes for this phase" onClose={handleCloseNotes}>
-                <p className="mb-3 mt-1 text-xs text-neutral-400">Private to your account. Notes stay saved if you reset phase checkboxes.</p>
+                <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-neutral-400">
+                    Private to your account. Supports Markdown and stays saved if you reset checkboxes.
+                  </p>
+                  <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#050507] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setNoteMode("write")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                        noteMode === "write" ? "bg-white text-black font-semibold" : "text-neutral-400 hover:text-white"
+                      }`}
+                    >
+                      Write
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoteMode("preview")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                        noteMode === "preview" ? "bg-white text-black font-semibold" : "text-neutral-400 hover:text-white"
+                      }`}
+                    >
+                      Preview
+                    </button>
+                  </div>
+                </div>
                 {noteLoading ? (
                   <p className="text-xs text-neutral-400">Loading note…</p>
+                ) : noteMode === "preview" ? (
+                  <div className="min-h-36 max-h-64 overflow-y-auto rounded-lg border border-white/10 bg-[#050507] p-3">
+                    {note.trim() ? (
+                      <MarkdownContent className="text-sm">{note}</MarkdownContent>
+                    ) : (
+                      <p className="text-xs text-neutral-500 italic">Nothing to preview yet.</p>
+                    )}
+                  </div>
                 ) : (
                   <textarea
                     aria-label="Private phase notes"
@@ -788,7 +836,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                     value={note}
                     onChange={(event) => { setNote(event.target.value); setNoteMessage(""); }}
                     className="w-full rounded-lg border border-white/10 bg-[#050507] p-3 text-sm text-neutral-200 outline-none focus:border-white/30"
-                    placeholder="Save key ideas, links, or questions for this phase…"
+                    placeholder="Save key ideas, code snippets, or questions in Markdown…"
                   />
                 )}
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -801,6 +849,17 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    {note.trim() && (
+                      <button
+                        type="button"
+                        onClick={exportNoteMarkdown}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-neutral-300 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                        title="Download as Markdown"
+                      >
+                        <Download className="h-3 w-3" />
+                        Export .md
+                      </button>
+                    )}
                     {(note || savedNote) && (
                       <button
                         type="button"

@@ -14,6 +14,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   savedProjects: string[];
+  showWelcomeBurst: boolean;
+  dismissWelcomeBurst: () => void;
   login: (credential: string) => Promise<void>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
@@ -29,6 +31,7 @@ interface AuthContextValue {
     portfolioUrl?: string;
     linkedinUrl?: string;
     skills?: string[];
+    emailNotifications?: boolean;
   }) => Promise<void>;
 }
 
@@ -36,6 +39,8 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   isLoading: true,
   savedProjects: [],
+  showWelcomeBurst: false,
+  dismissWelcomeBurst: () => {},
   login: async () => {},
   logout: async () => {},
   logoutAll: async () => {},
@@ -48,6 +53,11 @@ const AuthContext = createContext<AuthContextValue>({
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showWelcomeBurst, setShowWelcomeBurst] = useState(false);
+
+  const dismissWelcomeBurst = useCallback(() => {
+    setShowWelcomeBurst(false);
+  }, []);
 
   const savedProjects = user?.savedProjects ?? [];
 
@@ -83,8 +93,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (credential: string) => {
-    const { user: me } = await api.googleLogin(credential);
+    const { user: me, isNew } = await api.googleLogin(credential);
     setUser(me);
+    if (isNew) {
+      setShowWelcomeBurst(true);
+    }
   }, []);
 
   const logout = useCallback(async () => {
@@ -117,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     portfolioUrl?: string;
     linkedinUrl?: string;
     skills?: string[];
+    emailNotifications?: boolean;
   }) => {
     const result = await api.updateProfile(data);
     setUser(result.user);
@@ -128,6 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         savedProjects,
+        showWelcomeBurst,
+        dismissWelcomeBurst,
         login,
         logout,
         logoutAll,

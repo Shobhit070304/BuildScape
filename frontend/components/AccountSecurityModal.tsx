@@ -24,12 +24,13 @@ interface AccountSecurityModalProps {
 
 export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalProps) {
   const router = useRouter();
-  const { user, logout, logoutAll, deleteAccount } = useAuth();
+  const { user, logout, logoutAll, deleteAccount, updateProfile } = useAuth();
 
   const [sessions, setSessions] = useState<UserSessionItem[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
+  const [savingEmailPref, setSavingEmailPref] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteText, setDeleteText] = useState("");
@@ -97,6 +98,22 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign out of all devices.");
       setRevokingAll(false);
+    }
+  };
+
+  const handleToggleEmailNotifications = async () => {
+    if (savingEmailPref) return;
+    const nextValue = !(user.emailNotifications !== false);
+    setSavingEmailPref(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateProfile({ emailNotifications: nextValue });
+      setNotice(nextValue ? "Email notifications enabled." : "Email notifications paused.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update email preferences.");
+    } finally {
+      setSavingEmailPref(false);
     }
   };
 
@@ -280,8 +297,35 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
           )}
         </section>
 
-        {/* Data Export */}
-        <section className="space-y-2.5 border-t border-white/8 pt-5">
+        {/* Email Preferences & Data Export */}
+        <section className="space-y-3 border-t border-white/8 pt-5">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#07070A] p-4">
+            <div>
+              <h4 className="text-xs font-semibold text-white">Email Notifications</h4>
+              <p className="text-[11px] text-neutral-400 mt-0.5">
+                Receive emails for discussion replies, accepted solutions, and resolved curriculum reports.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={user.emailNotifications !== false}
+              onClick={() => void handleToggleEmailNotifications()}
+              disabled={savingEmailPref}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
+                user.emailNotifications !== false
+                  ? "border-emerald-500/40 bg-emerald-500/30"
+                  : "border-white/15 bg-white/5"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                  user.emailNotifications !== false ? "translate-x-5.5" : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
+
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-white/8 bg-[#07070A] p-4">
             <div>
               <h4 className="text-xs font-semibold text-white">Export Personal Data</h4>

@@ -64,10 +64,10 @@ export function ProjectOverviewView({
     return (
       <>
         <Navbar />
-        <main className="min-h-screen w-full bg-[#0F172A] flex items-center justify-center">
+        <main className="min-h-screen w-full bg-[#050507] flex items-center justify-center">
           <div className="flex flex-col items-center gap-3">
-            <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
-            <p className="font-mono text-xs text-slate-400">Loading project specifications...</p>
+            <Loader2 className="h-8 w-8 animate-spin text-white" />
+            <p className="font-mono text-xs text-neutral-400">Loading project specifications...</p>
           </div>
         </main>
       </>
@@ -78,18 +78,18 @@ export function ProjectOverviewView({
     return (
       <>
         <Navbar />
-        <main className="min-h-screen w-full bg-[#0F172A] flex items-center justify-center px-4">
+        <main className="min-h-screen w-full bg-[#050507] flex items-center justify-center px-4">
           <div className="max-w-md text-center py-16">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-950/40">
-              <FolderX className="h-7 w-7 text-indigo-400" />
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
+              <FolderX className="h-7 w-7 text-white" />
             </div>
-            <h1 className="font-serif text-2xl font-bold text-[#F8FAFC] mb-2">Project Not Found</h1>
-            <p className="text-xs text-slate-400 leading-relaxed mb-6">
+            <h1 className="font-sans text-2xl font-bold text-white mb-2">Project Not Found</h1>
+            <p className="text-xs text-neutral-400 leading-relaxed mb-6">
               The project &ldquo;{slug}&rdquo; could not be found in the curriculum database.
             </p>
             <Link
               href="/projects"
-              className="inline-flex items-center gap-2 rounded-lg border border-[#334155] bg-[#141D2E] px-4 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-500/50 hover:bg-[#1E293B]"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0A0A0E] px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:border-white/30 hover:bg-white/[0.06]"
             >
               <ChevronLeft className="h-4 w-4" />
               Browse All Projects

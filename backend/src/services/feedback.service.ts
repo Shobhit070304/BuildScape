@@ -1,8 +1,10 @@
 import { Types } from "mongoose";
 import { feedbackRepository } from "../repositories/feedback.repository";
 import { progressRepository } from "../repositories/progress.repository";
+import { emailService } from "./email.service";
 import { projectsService } from "./projects.service";
 import { HttpError } from "./httpError";
+import { notificationService } from "./notification.service";
 
 const categories = ["outdated", "broken", "unclear", "other"] as const;
 const statuses = ["open", "in_review", "resolved"] as const;
@@ -69,6 +71,43 @@ export const feedbackService = {
     }
     const issue = await feedbackRepository.updateIssueStatus(new Types.ObjectId(id), status as typeof statuses[number]);
     if (!issue) throw new HttpError(404, "Issue not found");
+
+    if (status === "resolved") {
+      const reporter = issue.userId as unknown as {
+        _id?: Types.ObjectId;
+        name?: string;
+        email?: string;
+        emailNotifications?: boolean;
+      } | null;
+      const project = issue.projectId as unknown as { slug?: string; title?: string } | null;
+
+      if (reporter?._id) {
+        const projectTitle = project?.title || "BuildScape guide";
+        const projectSlug = project?.slug;
+        void notificationService
+          .create({
+            userId: reporter._id,
+            type: "issue_resolved",
+            title: "Curriculum issue resolved",
+            message: `Your report on ${projectTitle} (${issue.phaseTitle}) was marked as resolved.`,
+            link: projectSlug ? `/projects/${projectSlug}` : "/profile",
+          })
+          .catch(() => undefined);
+
+        if (reporter.email && reporter.emailNotifications !== false) {
+          void emailService
+            .sendIssueResolvedEmail({
+              to: reporter.email,
+              recipientName: reporter.name || "Builder",
+              projectTitle,
+              projectSlug,
+              phaseTitle: issue.phaseTitle,
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
+
     return issue;
   },
 };

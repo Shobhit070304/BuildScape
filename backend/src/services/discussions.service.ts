@@ -1,6 +1,11 @@
 import { discussionsRepository, type ListDiscussionsOptions } from "../repositories/discussions.repository";
+import { Discussion } from "../models/Discussion";
+import { DiscussionComment } from "../models/DiscussionComment";
 import { Project } from "../models/Project";
+import { User } from "../models/User";
+import { emailService } from "./email.service";
 import { HttpError } from "./httpError";
+import { notificationService } from "./notification.service";
 import type { DiscussionCategory } from "../models/Discussion";
 
 const ALLOWED_CATEGORIES: DiscussionCategory[] = ["general", "question", "showcase", "architecture", "tip"];
@@ -214,6 +219,62 @@ export const discussionsService = {
       parentId,
     });
 
+    // Notify discussion author (and parent comment author if nested) in the background.
+    void (async () => {
+      try {
+        const [discussion, replier, parentComment] = await Promise.all([
+          Discussion.findById(discussionId).select("title author").lean(),
+          User.findById(userId).select("name").lean(),
+          parentId ? DiscussionComment.findById(parentId).select("author").lean() : Promise.resolve(null),
+        ]);
+        if (!discussion) return;
+
+        const replierName = replier?.name || "A fellow builder";
+        const notifiedIds = new Set<string>();
+        const targets: string[] = [];
+
+        const discAuthorId = discussion.author.toString();
+        if (discAuthorId !== userId) {
+          notifiedIds.add(discAuthorId);
+          targets.push(discAuthorId);
+        }
+        const parentAuthorId = parentComment?.author?.toString();
+        if (parentAuthorId && parentAuthorId !== userId && !notifiedIds.has(parentAuthorId)) {
+          notifiedIds.add(parentAuthorId);
+          targets.push(parentAuthorId);
+        }
+        if (targets.length === 0) return;
+
+        const recipients = await User.find({ _id: { $in: targets } })
+          .select("email name emailNotifications")
+          .lean();
+
+        await Promise.all(
+          recipients.map(async (recipient) => {
+            await notificationService.create({
+              userId: recipient._id,
+              type: "discussion_reply",
+              title: `${replierName} replied in "${discussion.title.slice(0, 60)}"`,
+              message: content.slice(0, 200),
+              link: `/discussions/${discussionId}`,
+            });
+            if (recipient.emailNotifications !== false) {
+              await emailService.sendDiscussionReplyEmail({
+                to: recipient.email,
+                recipientName: recipient.name,
+                replierName,
+                discussionTitle: discussion.title,
+                discussionId,
+                replySnippet: content,
+              });
+            }
+          })
+        );
+      } catch (err) {
+        console.warn("Discussion reply notification failed:", err);
+      }
+    })();
+
     return comment;
   },
 
@@ -229,6 +290,45 @@ export const discussionsService = {
     if ("forbidden" in result && result.forbidden) {
       throw new HttpError(403, "Only the author of this discussion can mark an accepted solution");
     }
+
+    if (result.isResolved) {
+      void (async () => {
+        try {
+          const [discussion, comment] = await Promise.all([
+            Discussion.findById(discussionId).select("title").lean(),
+            DiscussionComment.findById(commentId).select("author").lean(),
+          ]);
+          if (!discussion || !comment) return;
+          const commentAuthorId = comment.author.toString();
+          if (commentAuthorId === userId) return;
+
+          const recipient = await User.findById(commentAuthorId)
+            .select("email name emailNotifications")
+            .lean();
+          if (!recipient) return;
+
+          await notificationService.create({
+            userId: recipient._id,
+            type: "solution_accepted",
+            title: "Your reply was marked as the accepted solution",
+            message: `Discussion: ${discussion.title}`,
+            link: `/discussions/${discussionId}`,
+          });
+
+          if (recipient.emailNotifications !== false) {
+            await emailService.sendAcceptedSolutionEmail({
+              to: recipient.email,
+              recipientName: recipient.name,
+              discussionTitle: discussion.title,
+              discussionId,
+            });
+          }
+        } catch (err) {
+          console.warn("Accepted solution notification failed:", err);
+        }
+      })();
+    }
+
     return result;
   },
 

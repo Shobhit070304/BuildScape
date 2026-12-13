@@ -8,6 +8,7 @@ import { getRedisClient } from "../config/redis";
 import { CurriculumIssue } from "../models/CurriculumIssue";
 import { Discussion } from "../models/Discussion";
 import { DiscussionComment } from "../models/DiscussionComment";
+import { Notification } from "../models/Notification";
 import { ProductEvent } from "../models/ProductEvent";
 import { Review } from "../models/Review";
 import { User, type IUser } from "../models/User";
@@ -18,7 +19,9 @@ import { UserSession, type AuthProvider } from "../models/UserSession";
 import { UserTaskProgress } from "../models/UserTaskProgress";
 import { userRepository } from "../repositories/users.repository";
 import { invalidateProjectCountsCache, invalidateReviewsCache } from "./cache.service";
+import { emailService } from "./email.service";
 import { HttpError } from "./httpError";
+import { notificationService } from "./notification.service";
 import { SESSION_TTL_SECONDS, sessionService } from "./session.service";
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -83,9 +86,24 @@ export function formatAuthUser(user: IUser & { _id: Types.ObjectId }) {
     skills: user.skills ?? [],
     savedProjects: user.savedProjects ?? [],
     role: user.role,
+    emailNotifications: user.emailNotifications !== false,
     authProviders,
     createdAt: user.createdAt,
   };
+}
+
+function triggerNewUserOnboarding(user: IUser & { _id: Types.ObjectId }): void {
+  void ProductEvent.create({ name: "signup" }).catch(() => undefined);
+  void notificationService
+    .create({
+      userId: user._id,
+      type: "welcome",
+      title: "Welcome to BuildScape",
+      message: "Pick a project guide, open it in your own editor, and track your progress phase by phase.",
+      link: "/projects",
+    })
+    .catch(() => undefined);
+  void emailService.sendWelcomeEmail({ to: user.email, name: user.name }).catch(() => undefined);
 }
 
 async function issueSessionToken(
@@ -140,13 +158,14 @@ export async function loginWithGoogle(
     avatar: payload.picture,
     role,
   });
-  if (isNew) void ProductEvent.create({ name: "signup" }).catch(() => undefined);
   if (!user) throw new HttpError(500, "Could not create your account");
+  if (isNew) triggerNewUserOnboarding(user);
 
   const token = await issueSessionToken(user, "google", meta);
   return {
     token,
     user: formatAuthUser(user),
+    isNew,
   };
 }
 
@@ -295,7 +314,7 @@ export async function handleGitHubOAuthCallback(input: {
     throw new HttpError(500, "Could not sign in with GitHub.");
   }
   if (result.isNew) {
-    void ProductEvent.create({ name: "signup" }).catch(() => undefined);
+    triggerNewUserOnboarding(result.user);
   }
 
   const nextPath = sanitizeNextPath(parsedState.next);
@@ -303,6 +322,7 @@ export async function handleGitHubOAuthCallback(input: {
     return {
       token: null,
       redirectPath: nextPath,
+      isNew: false,
     };
   }
 
@@ -310,6 +330,7 @@ export async function handleGitHubOAuthCallback(input: {
   return {
     token,
     redirectPath: nextPath,
+    isNew: result.isNew,
   };
 }
 
@@ -368,6 +389,7 @@ export async function updateUserProfile(
     portfolioUrl?: string;
     linkedinUrl?: string;
     skills?: string[];
+    emailNotifications?: boolean;
   }
 ) {
   const cleanData: Record<string, unknown> = {};
@@ -411,6 +433,10 @@ export async function updateUserProfile(
       .slice(0, 20);
   }
 
+  if (typeof data.emailNotifications === "boolean") {
+    cleanData.emailNotifications = data.emailNotifications;
+  }
+
   const user = await userRepository.updateProfile(userId, cleanData);
   if (!user) throw new HttpError(404, "User not found");
   return user;
@@ -432,6 +458,7 @@ export async function exportUserData(userId: string) {
     review,
     discussions,
     comments,
+    notifications,
     sessions,
   ] = await Promise.all([
     UserProjectEnrollment.find({ userId: uid }).populate("projectId", "slug title track difficulty").lean(),
@@ -442,6 +469,7 @@ export async function exportUserData(userId: string) {
     Review.findOne({ userId: uid }).lean(),
     Discussion.find({ author: uid }).select("-upvotes").lean(),
     DiscussionComment.find({ author: uid }).select("-upvotes").lean(),
+    Notification.find({ userId: uid }).lean(),
     UserSession.find({ userId: uid }).select("provider userAgent ipAddress lastActiveAt revokedAt expiresAt createdAt").lean(),
   ]);
 
@@ -472,6 +500,7 @@ export async function exportUserData(userId: string) {
     review,
     discussions,
     comments,
+    notifications,
     sessions,
   };
 }
@@ -544,6 +573,7 @@ export async function deleteUserAccount(userId: string, confirmation: unknown): 
         UserPhaseNote.deleteMany({ userId: uid }, { session }),
         CurriculumIssue.deleteMany({ userId: uid }, { session }),
         Review.deleteMany({ userId: uid }, { session }),
+        Notification.deleteMany({ userId: uid }, { session }),
         UserSession.deleteMany({ userId: uid }, { session }),
         User.deleteOne({ _id: uid }, { session }),
       ]);

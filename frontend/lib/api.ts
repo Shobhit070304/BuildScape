@@ -124,7 +124,7 @@ export const api = {
     `${getApiUrl()}/api/auth/github?next=${encodeURIComponent(next)}&mode=${mode}`,
 
   googleLogin: (credential: string) =>
-    request<{ user: AuthUser }>("/api/auth/google", {
+    request<{ user: AuthUser; isNew?: boolean }>("/api/auth/google", {
       method: "POST",
       body: JSON.stringify({ credential }),
     }),
@@ -324,9 +324,31 @@ export const api = {
     portfolioUrl?: string;
     linkedinUrl?: string;
     skills?: string[];
+    emailNotifications?: boolean;
   }) =>
     request<{ user: AuthUser }>("/api/auth/profile", {
       method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
+  // Notifications
+  getNotifications: () =>
+    request<{ unreadCount: number; notifications: NotificationItem[] }>("/api/notifications"),
+
+  markNotificationRead: (id: string) =>
+    request<{ success: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: "PATCH",
+    }),
+
+  markAllNotificationsRead: () =>
+    request<{ success: boolean }>("/api/notifications/read-all", {
+      method: "POST",
+    }),
+
+  // Support
+  submitSupport: (data: { name: string; email: string; subject: string; message: string }) =>
+    request<{ success: boolean; message: string }>("/api/support", {
+      method: "POST",
       body: JSON.stringify(data),
     }),
 
@@ -512,8 +534,19 @@ export interface AuthUser {
   skills?: string[];
   savedProjects?: string[];
   role?: "user" | "admin";
+  emailNotifications?: boolean;
   authProviders?: ("google" | "github")[];
   createdAt?: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  type: "welcome" | "discussion_reply" | "solution_accepted" | "issue_resolved";
+  title: string;
+  message: string;
+  link: string;
+  read: boolean;
+  createdAt: string;
 }
 
 export interface UserSessionItem {
