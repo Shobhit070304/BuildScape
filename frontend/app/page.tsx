@@ -7,7 +7,6 @@ import { FeaturedProjectsSection } from "@/components/landing/FeaturedProjectsSe
 import { HowItWorksSection } from "@/components/landing/HowItWorksSection";
 import { CurriculumMatrixSection } from "@/components/landing/CurriculumMatrixSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
-import { VerificationEngineSection } from "@/components/landing/VerificationEngineSection";
 import { ComparisonSection } from "@/components/landing/ComparisonSection";
 import { ReviewsSection } from "@/components/landing/ReviewsSection";
 import { FaqSection } from "@/components/landing/FaqSection";
@@ -72,7 +71,6 @@ export default function HomePage() {
           <HowItWorksSection />
           <CurriculumMatrixSection />
           <FeaturesSection />
-          <VerificationEngineSection />
           <ComparisonSection />
           <ReviewsSectionLoader />
           <FaqSection />

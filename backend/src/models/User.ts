@@ -1,7 +1,8 @@
 import mongoose, { Schema } from "mongoose";
 
 export interface IUser {
-  googleId: string;
+  googleId?: string;
+  githubId?: string;
   email: string;
   name: string;
   username?: string;
@@ -15,13 +16,15 @@ export interface IUser {
   skills?: string[];
   savedProjects?: string[];
   role: "user" | "admin";
+  tokenValidAfter?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 const UserSchema = new Schema<IUser>(
   {
-    googleId: { type: String, required: true, unique: true },
+    googleId: { type: String, unique: true, sparse: true },
+    githubId: { type: String, unique: true, sparse: true },
     email: { type: String, required: true, unique: true },
     name: { type: String, required: true },
     username: { type: String, unique: true, sparse: true, trim: true, lowercase: true },
@@ -35,6 +38,7 @@ const UserSchema = new Schema<IUser>(
     skills: { type: [String], default: [] },
     savedProjects: { type: [String], default: [] },
     role: { type: String, enum: ["user", "admin"], default: "user" },
+    tokenValidAfter: { type: Date },
   },
   { timestamps: true }
 );

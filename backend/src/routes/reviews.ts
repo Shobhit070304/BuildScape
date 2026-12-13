@@ -6,6 +6,7 @@ import {
   deleteMyReview,
 } from "../controllers/reviews.controller";
 import { authenticate } from "../middleware/authenticate";
+import { contentWriteLimiter } from "../middleware/rateLimiter";
 
 const router = Router();
 
@@ -16,9 +17,9 @@ router.get("/", getGlobalReviews);
 router.get("/me", authenticate, getMyReview);
 
 // POST /api/reviews - create or update current user's review
-router.post("/", authenticate, createOrUpdateReview);
+router.post("/", authenticate, contentWriteLimiter, createOrUpdateReview);
 
 // DELETE /api/reviews - delete current user's review
-router.delete("/", authenticate, deleteMyReview);
+router.delete("/", authenticate, contentWriteLimiter, deleteMyReview);
 
 export default router;

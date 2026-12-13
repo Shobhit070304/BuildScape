@@ -11,7 +11,6 @@ import { Logo } from "@/components/Logo";
 const NAV_LINKS = [
   { href: "/projects", label: "Projects", match: (p: string) => p.startsWith("/projects") },
   { href: "/tracks/golang", label: "Tracks", match: (p: string) => p.startsWith("/tracks") },
-  { href: "/showcases", label: "Showcase", match: (p: string) => p.startsWith("/showcases") },
   { href: "/blog", label: "Blog", match: (p: string) => p.startsWith("/blog") },
   { href: "/discussions", label: "Discussions", match: (p: string) => p.startsWith("/discussions") },
 ];

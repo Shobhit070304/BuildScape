@@ -12,10 +12,10 @@ BuildScape is a learning workspace with seven full project guides. Learners buil
 * Full-height smooth hover sidebar slider rail for instant track switching.
 * Clear visual progress tracking across enrolled milestones.
 
-### 2. 🔐 Sleek Two-Sided Google OAuth (`/login` & `/auth`)
+### 2. 🔐 Sleek Two-Sided OAuth (`/login` & `/auth`)
 * Dedicated distraction-free split auth experience matching top-tier SaaS design.
-* Pure Google OAuth (no passwords, instant 1-click token exchange, and automatic redirect to target workspace).
-* Left column: Minimal greeting, Google sign-in button, and value propositions.
+* Pure OAuth (Google & GitHub — no passwords, instant token exchange, session management, and automatic redirect to target workspace).
+* Left column: Minimal greeting, OAuth sign-in buttons, and value propositions.
 * Right column: Interactive distributed systems constellation connecting the BuildScape Core Engine with live technology nodes.
 
 ### 3. 📈 GitHub-Style Activity Heatmap & Coding Streak
@@ -51,8 +51,7 @@ Buildscape/
 │   │   ├── projects/             # Projects catalog with full-page track slider rail
 │   │   ├── tracks/[track]/       # Dedicated curriculum & roadmap pages per stack
 │   │   ├── profile/              # Developer workspace, activity heatmap & review editor
-│   │   ├── profile/[username]/   # Public verifiable developer profile
-│   │   ├── verify/[id]/          # Public repository check record
+│   │   ├── profile/[username]/   # Public developer profile
 │   │   ├── try/                  # No-account sample project and guided onboarding
 │   │   ├── discussions/          # Community technical discussions & accepted solutions
 │   │   ├── blog/                 # Architectural notes & engineering write-ups
@@ -67,7 +66,7 @@ Buildscape/
     │   ├── controllers/          # Request handling (Auth, Projects, Reviews, Users)
     │   ├── middleware/           # JWT authentication, CSRF protection, error handling
     │   ├── models/               # Mongoose schemas (User, Project, Review, Enrollment)
-    │   ├── services/             # Core business logic, verification & Redis caching
+    │   ├── services/             # Core business logic, auth & Redis caching
     │   └── scripts/              # Seed scripts & data migrations
     └── data/                     # Seven project markdown blueprints (README_1.md - README_7.md)
 ```
@@ -113,10 +112,6 @@ The cleanup script targets only the three hard-coded demo Google account IDs. Ve
 ### Product measurement
 
 The analytics endpoint records an allow-list of product events, such as opening the sample and finishing its tour. It does not collect assistant messages, code, names, or email addresses. Events expire after 90 days and 30-day aggregates are available to admins at `/api/admin/analytics`.
-
-### Repository check records
-
-Submissions check public GitHub repository metadata, commit history, project manifest keywords, the linked GitHub owner, and a GitHub-reported `buildscape/acceptance` commit status. BuildScape does not inspect source code or audit whether the submitted workflow runs meaningful tests. Public records describe the checks observed at submission time.
 
 ---
 

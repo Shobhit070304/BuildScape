@@ -26,7 +26,7 @@ export const getGlobalReviews = asyncHandler(async (_req, res) => {
           return {
             id: r._id.toString(),
             rating: r.rating,
-            headline: r.headline || "Verified Builder",
+            headline: r.headline || "BuildScape Builder",
             comment: r.comment,
             createdAt: r.createdAt,
             user: {
@@ -136,12 +136,12 @@ export const createOrUpdateReview = asyncHandler(async (req, res) => {
     review: {
       id: savedReview._id.toString(),
       rating: savedReview.rating,
-      headline: savedReview.headline || "Verified Builder",
+      headline: savedReview.headline || "BuildScape Builder",
       comment: savedReview.comment,
       createdAt: savedReview.createdAt,
       user: {
         id: u._id?.toString() || userId,
-        name: u.name || req.user?.name || "Verified Builder",
+        name: u.name || req.user?.name || "BuildScape Builder",
         username: u.username || "",
         avatar: u.avatar || "",
         githubUrl: u.githubUrl || "",

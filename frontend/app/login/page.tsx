@@ -6,7 +6,7 @@ import { LoginContent } from "./LoginContent";
 export const metadata: Metadata = {
   title: "Sign In — BuildScape | Build Real Production Software",
   description:
-    "Sign in to BuildScape with Google to access your interactive system engineering workspaces, guided roadmaps, and verified proof-of-work portfolio.",
+    "Sign in to BuildScape with Google or GitHub to access your interactive engineering workspaces, guided roadmaps, and progress tracking.",
   alternates: {
     canonical: "/login",
   },

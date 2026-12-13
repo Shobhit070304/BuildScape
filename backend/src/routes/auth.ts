@@ -1,27 +1,41 @@
 import { Router } from "express";
-import { googleAuth, getMe, logout, changeUsername, editProfile } from "../controllers/auth.controller";
-import { authenticate } from "../middleware/authenticate";
-import rateLimit from "express-rate-limit";
-
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Too many authentication attempts. Please try again later." },
-});
+import {
+  getProviders,
+  googleAuth,
+  githubAuthStart,
+  githubAuthCallback,
+  getMe,
+  logout,
+  logoutAll,
+  listSessions,
+  revokeSingleSession,
+  changeUsername,
+  editProfile,
+  exportMyData,
+  deleteMyAccount,
+} from "../controllers/auth.controller";
+import { authenticate, optionalAuthenticate } from "../middleware/authenticate";
+import { authWriteLimiter, sensitiveAccountLimiter } from "../middleware/rateLimiter";
 
 const router = Router();
 
-// POST /api/auth/google
-router.post("/google", authLimiter, googleAuth);
+// Public provider capabilities & OAuth flows
+router.get("/providers", getProviders);
+router.post("/google", authWriteLimiter, googleAuth);
+router.get("/github", authWriteLimiter, optionalAuthenticate, githubAuthStart);
+router.get("/github/callback", authWriteLimiter, githubAuthCallback);
 
-// POST /api/auth/logout
-router.post("/logout", logout);
+// Session lifecycle (optionalAuthenticate ensures logout revokes the active jti if present)
+router.post("/logout", authWriteLimiter, optionalAuthenticate, logout);
+router.post("/logout-all", authenticate, sensitiveAccountLimiter, logoutAll);
+router.get("/sessions", authenticate, listSessions);
+router.delete("/sessions/:sessionId", authenticate, sensitiveAccountLimiter, revokeSingleSession);
 
-// GET /api/auth/me (protected)
+// Account profile, data export, and permanent deletion
 router.get("/me", authenticate, getMe);
-router.put("/username", authenticate, changeUsername);
-router.put("/profile", authenticate, editProfile);
+router.put("/username", authenticate, sensitiveAccountLimiter, changeUsername);
+router.put("/profile", authenticate, sensitiveAccountLimiter, editProfile);
+router.get("/export", authenticate, sensitiveAccountLimiter, exportMyData);
+router.delete("/account", authenticate, sensitiveAccountLimiter, deleteMyAccount);
 
 export default router;

@@ -8,7 +8,6 @@ const PROJECT_LIST_KEY = "buildscape:v1:projects:list";
 const PROJECT_COUNTS_KEY = "buildscape:v1:projects:counts";
 const REVIEWS_GLOBAL_KEY = "buildscape:v1:reviews:global";
 const STATS_PUBLIC_KEY = "buildscape:v1:stats:public";
-const SHOWCASES_VERIFIED_KEY = "buildscape:v1:showcases:verified";
 const projectDetailKey = (slug: string) => `buildscape:v1:projects:slug:${slug}`;
 const projectMetaKey = (slug: string) => `buildscape:v1:projects:meta:${slug}`;
 
@@ -110,17 +109,6 @@ export async function invalidateProjectCountsCache(): Promise<void> {
   }
 }
 
-export async function invalidateShowcasesCache(): Promise<void> {
-  deleteL1(SHOWCASES_VERIFIED_KEY);
-  const redis = getRedisClient();
-  if (!redis) return;
-  try {
-    await redis.del(SHOWCASES_VERIFIED_KEY);
-  } catch (error) {
-    console.warn("Upstash showcases cache invalidation failed:", error);
-  }
-}
-
 export async function invalidateReviewsCache(): Promise<void> {
   deleteL1(REVIEWS_GLOBAL_KEY);
   const redis = getRedisClient();
@@ -158,10 +146,6 @@ export const statsCacheKeys = {
   public: STATS_PUBLIC_KEY,
 };
 
-export const showcasesCacheKeys = {
-  verified: SHOWCASES_VERIFIED_KEY,
-};
-
 export const cacheKeys = {
   projectList: PROJECT_LIST_KEY,
   projectCounts: PROJECT_COUNTS_KEY,
@@ -169,5 +153,4 @@ export const cacheKeys = {
   projectMeta: projectMetaKey,
   reviewsGlobal: REVIEWS_GLOBAL_KEY,
   statsPublic: STATS_PUBLIC_KEY,
-  showcasesVerified: SHOWCASES_VERIFIED_KEY,
 };

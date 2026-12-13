@@ -461,14 +461,13 @@ export default function AdminPage() {
               <p className="mt-1 text-[11px] text-neutral-500">Event counts only. They are not unique users or conversion rates.</p>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {[
               ["Sample opened", "sample_opened"],
               ["Sample tasks checked", "sample_task_completed"],
               ["Tour finished", "sample_tour_completed"],
               ["Accounts created", "signup"],
               ["Project enrollments", "project_enrolled"],
-              ["Repo checks passed", "repository_check_passed"],
             ].map(([label, name]) => (
               <div key={name} className="rounded-lg border border-white/[0.06] bg-[#07070A] p-3">
                 <span className="block text-[10px] leading-snug text-neutral-400">{label}</span>

@@ -117,6 +117,12 @@ async function request<T>(
 
 export const api = {
   // Auth
+  getAuthProviders: () =>
+    request<{ providers: { google: boolean; github: boolean } }>("/api/auth/providers"),
+
+  getGitHubAuthUrl: (next = "/profile", mode: "login" | "link" = "login") =>
+    `${getApiUrl()}/api/auth/github?next=${encodeURIComponent(next)}&mode=${mode}`,
+
   googleLogin: (credential: string) =>
     request<{ user: AuthUser }>("/api/auth/google", {
       method: "POST",
@@ -126,6 +132,46 @@ export const api = {
   logout: () =>
     request<{ success: boolean; message: string }>("/api/auth/logout", {
       method: "POST",
+    }),
+
+  logoutAll: () =>
+    request<{ success: boolean; message: string }>("/api/auth/logout-all", {
+      method: "POST",
+    }),
+
+  getSessions: () =>
+    request<{ sessions: UserSessionItem[] }>("/api/auth/sessions"),
+
+  revokeSession: (sessionId: string) =>
+    request<{ success: boolean; revokedCurrent: boolean }>(
+      `/api/auth/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" }
+    ),
+
+  exportAccountData: async (): Promise<void> => {
+    const res = await fetch(`${getApiUrl()}/api/auth/export`, {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: res.statusText }));
+      throw new Error(err.message ?? err.error ?? "Could not export account data");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "buildscape-account-export.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  deleteAccount: (confirmation: string) =>
+    request<{ success: boolean; message: string }>("/api/auth/account", {
+      method: "DELETE",
+      body: JSON.stringify({ confirmation }),
     }),
 
   getMe: () => request<{ user: AuthUser }>("/api/auth/me"),
@@ -149,25 +195,6 @@ export const api = {
         completedEnrollments: number;
       };
     }>("/api/projects/stats/public"),
-
-  getVerifiedShowcases: () =>
-    request<{
-      showcases: Array<{
-        id: string;
-        title: string;
-        track: string;
-        difficulty: "Beginner" | "Intermediate" | "Advanced";
-        description: string;
-        authorName: string;
-        authorHandle: string;
-        authorAvatar?: string;
-        timeAgo: string;
-        repoUrl: string;
-        demoUrl?: string;
-        projectSlug: string;
-        certificateId?: string;
-      }>;
-    }>("/api/projects/showcases/verified"),
 
   getProject: (slug: string) =>
     request<{ project: ApiProject }>(`/api/projects/${slug}`),
@@ -258,30 +285,6 @@ export const api = {
       `/api/projects/${slug}/phases/${encodeURIComponent(phaseId)}/tasks/${encodeURIComponent(taskId)}/toggle`,
       { method: "POST", body: JSON.stringify({ completed }) }
     ),
-
-  verifyProject: (slug: string, data: { githubRepoUrl: string; liveDemoUrl?: string }) =>
-    request<{
-      isVerified: boolean;
-      certificateId: string;
-      verifiedAt: string;
-      githubRepoUrl: string;
-      liveDemoUrl?: string;
-      verificationDetails: {
-        commitCount?: number;
-        repoOwner?: string;
-        repoName?: string;
-        fingerprintMatched?: string[];
-        verifiedChecks?: string[];
-        commitSha?: string;
-        checkStatusUrl?: string;
-      };
-    }>(`/api/projects/${slug}/verify`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
-  getCertificate: (certificateId: string) =>
-    request<{ certificate: CertificateData }>(`/api/projects/certificates/${encodeURIComponent(certificateId)}`),
 
   getEnrolledProjects: () =>
     request<{ enrollments: EnrolledProjectItem[] }>("/api/projects/my/enrolled"),
@@ -509,6 +512,18 @@ export interface AuthUser {
   skills?: string[];
   savedProjects?: string[];
   role?: "user" | "admin";
+  authProviders?: ("google" | "github")[];
+  createdAt?: string;
+}
+
+export interface UserSessionItem {
+  id: string;
+  provider: "google" | "github";
+  deviceLabel: string;
+  ipAddress: string;
+  lastActiveAt: string;
+  createdAt: string;
+  isCurrent: boolean;
 }
 
 export type DiscussionCategory = "general" | "question" | "showcase" | "architecture" | "tip";
@@ -591,19 +606,12 @@ export interface PublicUserProject {
   isCompleted: boolean;
   completedAt?: string;
   enrolledAt: string;
-  githubRepoUrl?: string;
-  liveDemoUrl?: string;
 }
 
 export interface EnrolledProjectItem {
   enrollmentId: string;
   enrolledAt: string;
   completedAt?: string;
-  isVerified?: boolean;
-  verifiedAt?: string;
-  certificateId?: string;
-  githubRepoUrl?: string;
-  liveDemoUrl?: string;
   currentPhaseIndex: number;
   completedCount: number;
   totalPhases: number;
@@ -669,45 +677,8 @@ export interface ProgressResponse {
   enrolled: boolean;
   currentPhaseIndex: number;
   completedAt?: string;
-  isVerified?: boolean;
-  verifiedAt?: string;
-  certificateId?: string;
-  githubRepoUrl?: string;
-  liveDemoUrl?: string;
   completedPhases: { phaseId: string; completedAt: string }[];
   completedTasks?: Record<string, string[]>;
-}
-
-export interface CertificateData {
-  certificateId: string;
-  verifiedAt: string;
-  githubRepoUrl: string;
-  liveDemoUrl?: string;
-  verificationDetails?: {
-    commitCount?: number;
-    repoOwner?: string;
-    repoName?: string;
-    fingerprintMatched?: string[];
-    verifiedChecks?: string[];
-    commitSha?: string;
-    checkStatusUrl?: string;
-  };
-  recipient: {
-    name: string;
-    username?: string;
-    avatar?: string;
-  };
-  project: {
-    slug: string;
-    title: string;
-    tagline: string;
-    track: string;
-    difficulty: string;
-    estimatedHours: number;
-    techStack: string[];
-    deliverable?: string;
-    phaseCount: number;
-  };
 }
 
 export type CurriculumIssueCategory = "outdated" | "broken" | "unclear" | "other";

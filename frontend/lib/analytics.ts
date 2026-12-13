@@ -6,8 +6,7 @@ export type ProductEventName =
   | "sample_tour_completed"
   | "signup"
   | "project_enrolled"
-  | "phase_completed"
-  | "repository_check_passed";
+  | "phase_completed";
 
 /** Sends a small, allow-listed product event. No user input or account data is sent. */
 export function trackProductEvent(name: ProductEventName, projectSlug?: string): void {

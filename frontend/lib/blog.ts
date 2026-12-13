@@ -71,7 +71,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: "What's Coming Next",
           paragraphs: [
             "Try the no-account sample first. Create an account when you are ready to save progress on a full project guide.",
-            "You can share a public repository and optional demo in the Community Showcase.",
+            "Join the community discussions to share architecture notes, ask questions, and learn alongside fellow builders.",
           ],
         },
       ],
@@ -79,11 +79,11 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     id: "post-2",
-    slug: "introducing-project-showcase",
+    slug: "learning-in-your-own-editor",
     number: "02",
-    title: "Sharing a project repository on BuildScape",
+    title: "Building locally in your own editor",
     excerpt:
-      "You can share a public GitHub repository and optional live demo alongside a project guide record.",
+      "Why BuildScape pairs structured phase guides with your own local tools and workflow.",
     publishedAt: "Mar 29, 2026",
     readingTime: "2 min read",
     category: "Product",
@@ -93,24 +93,23 @@ export const BLOG_POSTS: BlogPost[] = [
     },
     content: {
       lead:
-        "A project repository can help explain what you built and the choices you made while learning.",
+        "Writing code on your own machine teaches you the real setup, debugging, and testing workflow you use on the job.",
       sections: [
         {
-          heading: "Why a public repository can help",
+          heading: "Keep full control of your code",
           paragraphs: [
-            "The Community Showcase lists public repository records. Other developers can open the repository or optional live demo and review them for themselves.",
+            "Instead of locking you into a toy browser sandbox, BuildScape guides you through real architecture phases while you write, run, and test code in your own editor.",
           ],
         },
         {
-          heading: "Repository checks recorded by BuildScape",
+          heading: "Self-paced checklists and notes",
           paragraphs: [
-            "BuildScape checks public repository metadata, recent commit history, and a GitHub-reported status named buildscape/acceptance. It does not inspect source code or independently audit test quality.",
-            "The resulting public record describes checks observed at submission time. It is not a certificate of skill or proof that software is production-ready.",
+            "Each phase gives you clear checkpoints, private notes, and a scoped AI tutor so you always know what to build next without losing context.",
           ],
           callout: {
             type: "tip",
-            title: "Share with context",
-            text: "If you share a repository, explain what you built and which parts you would improve next.",
+            title: "Document your choices",
+            text: "Use the built-in phase notes to capture architectural trade-offs and edge cases as you build.",
           },
         },
       ],

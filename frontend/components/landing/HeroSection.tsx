@@ -30,19 +30,19 @@ export function HeroSection() {
       <div className="relative z-10 mx-auto w-full max-w-7xl flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-12">
         {/* ───────────────── LEFT SIDE GRAPHICS CLUSTER (IMAGE 5) ───────────────── */}
         <div className="hidden lg:flex flex-col gap-4 w-72 shrink-0 select-none animate-float-slow">
-          {/* Terminal Code Verification Card */}
+          {/* Guided Workspace Preview Card */}
           <div className="rounded-2xl border border-white/10 bg-[#0A0A0E]/90 p-4 shadow-2xl shadow-black/80 backdrop-blur-md">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-2 mb-2.5">
               <div className="flex items-center gap-1.5">
                 <div className="h-2 w-2 rounded-full bg-rose-500/80" />
                 <div className="h-2 w-2 rounded-full bg-amber-500/80" />
                 <div className="h-2 w-2 rounded-full bg-emerald-500/80" />
-                <span className="font-mono text-[10px] text-neutral-400 ml-1.5">buildscape-cli</span>
+                <span className="font-mono text-[10px] text-neutral-400 ml-1.5">buildscape-guide</span>
               </div>
               <span className="font-mono text-[9px] text-neutral-400">GUIDE PREVIEW</span>
             </div>
             <div className="font-mono text-[11px] text-neutral-300 space-y-1">
-              <p className="text-neutral-500">$ buildscape verify</p>
+              <p className="text-neutral-500">$ buildscape start</p>
               <p className="text-neutral-300">→ Read the next task</p>
               <p className="text-neutral-300">→ Build and test locally</p>
               <p className="text-neutral-400 text-[10px] pt-1">Your code runs on your machine.</p>

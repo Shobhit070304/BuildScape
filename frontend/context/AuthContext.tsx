@@ -16,6 +16,8 @@ interface AuthContextValue {
   savedProjects: string[];
   login: (credential: string) => Promise<void>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
+  deleteAccount: (confirmation: string) => Promise<void>;
   updateUsername: (username: string) => Promise<void>;
   toggleSaveProject: (slug: string) => Promise<boolean>;
   updateProfile: (data: {
@@ -36,6 +38,8 @@ const AuthContext = createContext<AuthContextValue>({
   savedProjects: [],
   login: async () => {},
   logout: async () => {},
+  logoutAll: async () => {},
+  deleteAccount: async () => {},
   updateUsername: async () => {},
   toggleSaveProject: async () => false,
   updateProfile: async () => {},
@@ -89,6 +93,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const logoutAll = useCallback(async () => {
+    await api.logoutAll();
+    setUser(null);
+  }, []);
+
+  const deleteAccount = useCallback(async (confirmation: string) => {
+    await api.deleteAccount(confirmation);
+    setUser(null);
+  }, []);
+
   const updateUsername = useCallback(async (username: string) => {
     const result = await api.updateUsername(username);
     setUser((current) => current ? { ...current, username: result.username } : current);
@@ -116,6 +130,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         savedProjects,
         login,
         logout,
+        logoutAll,
+        deleteAccount,
         updateUsername,
         toggleSaveProject,
         updateProfile,

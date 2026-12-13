@@ -17,57 +17,48 @@ import {
   updateProject,
   deleteProject,
   toggleTaskProgress,
-  verifyProjectSubmission,
-  getProjectCertificate,
   getPublicStats,
-  getVerifiedShowcases,
   toggleSaveProject,
   getMySavedProjects,
 } from "../controllers/projects.controller";
 import { authenticate } from "../middleware/authenticate";
 import { requireAdmin } from "../middleware/authorize";
-import rateLimit from "express-rate-limit";
+import {
+  adminWriteLimiter,
+  contentWriteLimiter,
+  interactionWriteLimiter,
+} from "../middleware/rateLimiter";
 
 const router = Router();
-const feedbackLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Too many submissions. Please try again later." },
-});
 
-// User enrolled projects (must be before /:slug)
+// User enrolled & saved projects (must be before /:slug)
 router.get("/my/enrolled", authenticate, getEnrolledProjects);
 router.get("/my/saved", authenticate, getMySavedProjects);
 router.get("/my/issues", authenticate, getMyIssues);
 
-// Public verifiable certificate lookup (must be before /:slug)
-router.get("/certificates/:certificateId", getProjectCertificate);
+// Public stats (must be before /:slug)
 router.get("/stats/public", getPublicStats);
-router.get("/showcases/verified", getVerifiedShowcases);
 
 // Public project browsing
 router.get("/", listProjects);
 router.get("/:slug", getProject);
 
 // Project management: requires admin privileges
-router.post("/", authenticate, requireAdmin, createProject);
-router.put("/:slug", authenticate, requireAdmin, updateProject);
-router.delete("/:slug", authenticate, requireAdmin, deleteProject);
+router.post("/", authenticate, requireAdmin, adminWriteLimiter, createProject);
+router.put("/:slug", authenticate, requireAdmin, adminWriteLimiter, updateProject);
+router.delete("/:slug", authenticate, requireAdmin, adminWriteLimiter, deleteProject);
 
 // Protected student actions
-router.post("/:slug/enroll", authenticate, enrollProject);
-router.post("/:slug/save", authenticate, toggleSaveProject);
-router.post("/:slug/phases/:phaseId/complete", authenticate, completePhase);
-router.delete("/:slug/phases/:phaseId/complete", authenticate, uncompletePhase);
-router.post("/:slug/phases/:phaseId/tasks/:taskId/toggle", authenticate, toggleTaskProgress);
-router.post("/:slug/verify", authenticate, feedbackLimiter, verifyProjectSubmission);
+router.post("/:slug/enroll", authenticate, interactionWriteLimiter, enrollProject);
+router.post("/:slug/save", authenticate, interactionWriteLimiter, toggleSaveProject);
+router.post("/:slug/phases/:phaseId/complete", authenticate, interactionWriteLimiter, completePhase);
+router.delete("/:slug/phases/:phaseId/complete", authenticate, interactionWriteLimiter, uncompletePhase);
+router.post("/:slug/phases/:phaseId/tasks/:taskId/toggle", authenticate, interactionWriteLimiter, toggleTaskProgress);
 router.get("/:slug/phases/:phaseId/note", authenticate, getPhaseNote);
-router.put("/:slug/phases/:phaseId/note", authenticate, savePhaseNote);
-router.post("/:slug/phases/:phaseId/issues", authenticate, feedbackLimiter, reportPhaseIssue);
+router.put("/:slug/phases/:phaseId/note", authenticate, interactionWriteLimiter, savePhaseNote);
+router.post("/:slug/phases/:phaseId/issues", authenticate, contentWriteLimiter, reportPhaseIssue);
 router.get("/:slug/progress", authenticate, getProgress);
-router.put("/:slug/progress/active-phase", authenticate, setCurrentPhase);
-router.delete("/:slug/progress", authenticate, clearProgress);
+router.put("/:slug/progress/active-phase", authenticate, interactionWriteLimiter, setCurrentPhase);
+router.delete("/:slug/progress", authenticate, interactionWriteLimiter, clearProgress);
 
 export default router;

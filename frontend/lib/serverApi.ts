@@ -10,22 +10,6 @@ import {
   type UserActivityResponse,
 } from "@/lib/api";
 
-export interface ServerShowcaseItem {
-  id: string;
-  title: string;
-  track: string;
-  difficulty: "Beginner" | "Intermediate" | "Advanced";
-  description: string;
-  authorName: string;
-  authorHandle: string;
-  authorAvatar?: string;
-  timeAgo: string;
-  repoUrl: string;
-  demoUrl?: string;
-  projectSlug: string;
-  certificateId?: string;
-}
-
 export const fetchGlobalReviewsFromDb = cache(async (): Promise<GlobalReviewItem[]> => {
   try {
     const apiUrl = getApiUrl();
@@ -35,20 +19,6 @@ export const fetchGlobalReviewsFromDb = cache(async (): Promise<GlobalReviewItem
     if (!res.ok) return [];
     const data = (await res.json()) as { reviews?: GlobalReviewItem[] };
     return Array.isArray(data.reviews) ? data.reviews : [];
-  } catch {
-    return [];
-  }
-});
-
-export const fetchVerifiedShowcasesFromDb = cache(async (): Promise<ServerShowcaseItem[]> => {
-  try {
-    const apiUrl = getApiUrl();
-    const res = await fetch(`${apiUrl}/api/projects/showcases/verified`, {
-      next: { revalidate: 120 },
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { showcases?: ServerShowcaseItem[] };
-    return Array.isArray(data.showcases) ? data.showcases : [];
   } catch {
     return [];
   }

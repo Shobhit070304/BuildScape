@@ -5,6 +5,9 @@ export const env = {
   MONGODB_URI: process.env.MONGODB_URI?.trim() ?? "",
   JWT_SECRET: process.env.JWT_SECRET?.trim() ?? "",
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID?.trim() ?? "",
+  GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID?.trim() ?? "",
+  GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET?.trim() ?? "",
+  GITHUB_CALLBACK_URL: process.env.GITHUB_CALLBACK_URL?.trim() ?? "",
   ADMIN_EMAIL: process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? "",
   GROQ_API_KEY: process.env.GROQ_API_KEY?.trim() ?? "",
   GROQ_MODEL: process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
@@ -63,5 +66,21 @@ export function validateEnv(): void {
   }
   if (!Number.isInteger(env.PORT) || env.PORT < 1 || env.PORT > 65535) {
     throw new Error("PORT must be an integer between 1 and 65535");
+  }
+  const hasGithubId = Boolean(env.GITHUB_CLIENT_ID);
+  const hasGithubSecret = Boolean(env.GITHUB_CLIENT_SECRET);
+  if (hasGithubId !== hasGithubSecret) {
+    throw new Error("GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be set together");
+  }
+  if (env.GITHUB_CALLBACK_URL) {
+    let cbUrl: URL;
+    try {
+      cbUrl = new URL(env.GITHUB_CALLBACK_URL);
+    } catch {
+      throw new Error("GITHUB_CALLBACK_URL must be a valid HTTP or HTTPS URL");
+    }
+    if (!["http:", "https:"].includes(cbUrl.protocol)) {
+      throw new Error("GITHUB_CALLBACK_URL must use HTTP or HTTPS");
+    }
   }
 }

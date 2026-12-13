@@ -34,16 +34,6 @@ export const progressRepository = {
     return session ? query.session(session) : query;
   },
 
-  findEnrollmentByCertificateId: (certificateId: string) =>
-    UserProjectEnrollment.findOne({
-      certificateId,
-      isVerified: true,
-      "verificationDetails.commitSha": { $exists: true, $ne: "" },
-    })
-      .populate("userId", "name avatar username email")
-      .populate("projectId", "-phases.content")
-      .lean(),
-
   countEnrollments: (projectId: string | Types.ObjectId) =>
     UserProjectEnrollment.countDocuments({ projectId: asObjectId(projectId) }),
 
@@ -107,41 +97,6 @@ export const progressRepository = {
     UserProjectEnrollment.findOneAndUpdate(
       { userId: asObjectId(userId), projectId: asObjectId(projectId), completedAt: null },
       { $set: { completedAt } },
-      { returnDocument: "after", session }
-    ).lean(),
-
-  setVerification: (
-    userId: string,
-    projectId: string | Types.ObjectId,
-    data: {
-      githubRepoUrl: string;
-      liveDemoUrl?: string;
-      certificateId: string;
-      verificationDetails: {
-        commitCount?: number;
-        repoOwner?: string;
-        repoName?: string;
-        commitSha?: string;
-        checkStatusUrl?: string;
-        fingerprintMatched?: string[];
-        verifiedChecks?: string[];
-      };
-    },
-    session?: ClientSession
-  ) =>
-    UserProjectEnrollment.findOneAndUpdate(
-      { userId: asObjectId(userId), projectId: asObjectId(projectId) },
-      {
-        $set: {
-          isVerified: true,
-          verifiedAt: new Date(),
-          githubRepoUrl: data.githubRepoUrl,
-          liveDemoUrl: data.liveDemoUrl,
-          certificateId: data.certificateId,
-          verificationDetails: data.verificationDetails,
-          completedAt: new Date(),
-        },
-      },
       { returnDocument: "after", session }
     ).lean(),
 

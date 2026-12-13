@@ -1,8 +1,6 @@
 import mongoose, { Types } from "mongoose";
 import { projectRepository } from "../repositories/projects.repository";
 import { progressRepository } from "../repositories/progress.repository";
-import { userRepository } from "../repositories/users.repository";
-import { verificationService } from "./verification.service";
 import { ProductEvent } from "../models/ProductEvent";
 import { HttpError } from "./httpError";
 import { validateProjectInput } from "./projectValidation";
@@ -11,7 +9,6 @@ import {
   cacheAside,
   invalidateProjectCache,
   invalidateProjectCountsCache,
-  invalidateShowcasesCache,
   projectCacheKeys,
 } from "./cache.service";
 
@@ -132,7 +129,7 @@ export const projectsService = {
           progressRepository.listCompletedPhases(userId, project._id, session),
           progressRepository.setCurrentPhase(userId, project._id, phaseIndex, session),
         ]);
-        // Completion and repository-check achievements are retained when progress is edited.
+        // Completion achievements are retained when progress is edited.
 
         return {
           currentPhaseIndex: phaseIndex,
@@ -156,7 +153,7 @@ export const projectsService = {
         if (!enrollment) throw new HttpError(403, "Enroll in this project before clearing progress");
         await progressRepository.clearPhaseProgress(userId, project._id, session);
         await progressRepository.setCurrentPhase(userId, project._id, 0, session);
-        // Deliberately retain completedAt and repository verification as earned achievements.
+        // Deliberately retain completedAt as an earned achievement.
       });
     } finally {
       await session.endSession();
@@ -213,98 +210,6 @@ export const projectsService = {
     };
   },
 
-  async verifyProjectSubmission(userId: string, slug: string, data: { githubRepoUrl: string; liveDemoUrl?: string }) {
-    const project = await this.getMetadataBySlug(slug);
-    const enrollment = await progressRepository.findEnrollment(userId, project._id);
-    if (!enrollment) throw new HttpError(403, "Enroll in this project before requesting verification");
-
-    const [completedPhases, completedTasks] = await Promise.all([
-      progressRepository.listCompletedPhases(userId, project._id),
-      progressRepository.listCompletedTasks(userId, project._id),
-    ]);
-    const completedPhaseIds = new Set(completedPhases.map((item) => item.phaseId));
-    const allWorkMarkedComplete = project.phases.every((phase) =>
-      completedPhaseIds.has(phase.id) &&
-      (phase.tasks ?? []).every((task) => (completedTasks[phase.id] ?? []).includes(task.id))
-    );
-    if (!allWorkMarkedComplete) {
-      throw new HttpError(409, "Complete every phase and task in the project before submitting a repository.");
-    }
-
-    const user = await userRepository.findById(userId);
-
-    const verificationResult = await verificationService.verifyProjectSubmission(
-      slug,
-      data.githubRepoUrl,
-      data.liveDemoUrl,
-      user ? { githubUrl: user.githubUrl } : {}
-    );
-
-    const updatedEnrollment = await progressRepository.setVerification(userId, project._id, {
-      githubRepoUrl: verificationResult.githubRepoUrl,
-      liveDemoUrl: verificationResult.liveDemoUrl,
-      certificateId: verificationResult.certificateId,
-      verificationDetails: verificationResult.verificationDetails,
-    });
-    void ProductEvent.create({ name: "repository_check_passed", projectSlug: slug }).catch(() => undefined);
-
-    await invalidateShowcasesCache();
-
-    return {
-      isVerified: true,
-      verifiedAt: updatedEnrollment?.verifiedAt || verificationResult.verifiedAt,
-      certificateId: verificationResult.certificateId,
-      githubRepoUrl: verificationResult.githubRepoUrl,
-      liveDemoUrl: verificationResult.liveDemoUrl,
-      verificationDetails: verificationResult.verificationDetails,
-    };
-  },
-
-  async getCertificate(certificateId: string) {
-    const enrollment = await progressRepository.findEnrollmentByCertificateId(certificateId);
-    if (!enrollment) throw new HttpError(404, "Certificate not found or unverified");
-
-    const user = enrollment.userId as unknown as { name: string; username?: string; avatar?: string } | null;
-    const project = enrollment.projectId as unknown as {
-      _id: Types.ObjectId;
-      slug: string;
-      title: string;
-      tagline: string;
-      track: string;
-      difficulty: string;
-      estimatedHours: number;
-      techStack: string[];
-      deliverable?: string;
-      phases?: { id: string; title: string }[];
-    } | null;
-
-    if (!user || !project) throw new HttpError(404, "Certificate data could not be resolved");
-
-    return {
-      certificateId: enrollment.certificateId,
-      verifiedAt: enrollment.verifiedAt || enrollment.completedAt || enrollment.enrolledAt,
-      githubRepoUrl: enrollment.githubRepoUrl,
-      liveDemoUrl: enrollment.liveDemoUrl,
-      verificationDetails: enrollment.verificationDetails,
-      recipient: {
-        name: user.name,
-        username: user.username,
-        avatar: user.avatar,
-      },
-      project: {
-        slug: project.slug,
-        title: project.title,
-        tagline: project.tagline,
-        track: project.track,
-        difficulty: project.difficulty,
-        estimatedHours: project.estimatedHours,
-        techStack: project.techStack,
-        deliverable: project.deliverable,
-        phaseCount: project.phases?.length ?? 0,
-      },
-    };
-  },
-
   async getProgress(userId: string, slug: string) {
     const project = await this.getMetadataBySlug(slug);
     const [enrollment, completedPhases, completedTasks] = await Promise.all([
@@ -316,11 +221,6 @@ export const projectsService = {
       enrolled: Boolean(enrollment),
       currentPhaseIndex: enrollment?.currentPhaseIndex ?? 0,
       completedAt: enrollment?.completedAt,
-      isVerified: Boolean(enrollment?.isVerified && enrollment.verificationDetails?.commitSha),
-      verifiedAt: enrollment?.verificationDetails?.commitSha ? enrollment.verifiedAt : undefined,
-      certificateId: enrollment?.verificationDetails?.commitSha ? enrollment.certificateId : undefined,
-      githubRepoUrl: enrollment?.githubRepoUrl,
-      liveDemoUrl: enrollment?.liveDemoUrl,
       completedPhases: completedPhases.map(({ phaseId, completedAt }) => ({ phaseId, completedAt })),
       completedTasks,
     };
@@ -369,11 +269,6 @@ export const projectsService = {
         enrollmentId: enrollment._id,
         enrolledAt: enrollment.enrolledAt,
         completedAt: enrollment.completedAt,
-        isVerified: Boolean(enrollment.isVerified && enrollment.verificationDetails?.commitSha),
-        verifiedAt: enrollment.verificationDetails?.commitSha ? enrollment.verifiedAt : undefined,
-        certificateId: enrollment.verificationDetails?.commitSha ? enrollment.certificateId : undefined,
-        githubRepoUrl: enrollment.githubRepoUrl,
-        liveDemoUrl: enrollment.liveDemoUrl,
         currentPhaseIndex: enrollment.currentPhaseIndex,
         completedCount: completed.length,
         totalPhases: project.phases?.length ?? 0,

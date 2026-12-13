@@ -7,7 +7,6 @@ export const PRODUCT_EVENT_NAMES = [
   "signup",
   "project_enrolled",
   "phase_completed",
-  "repository_check_passed",
 ] as const;
 
 const ProductEventSchema = new Schema(

@@ -9,7 +9,6 @@ import {
   Globe,
   Layers,
   CheckCircle2,
-  ExternalLink,
   Pencil,
   ArrowLeft,
   Loader2,
@@ -307,12 +306,12 @@ export function PublicProfileView({
           <ActivityHeatmap username={profile.username} initialData={initialActivity ?? undefined} />
         </div>
 
-        {/* Projects Showcase Section */}
+        {/* Projects Section */}
         <section className="mt-8">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base sm:text-lg font-semibold text-white flex items-center gap-2">
               <Layers className="h-4 w-4 text-indigo-400" />
-              <span>Projects Showcase ({projects.length})</span>
+              <span>Projects ({projects.length})</span>
             </h2>
           </div>
 
@@ -363,34 +362,6 @@ export function PublicProfileView({
                             {tech}
                           </span>
                         ))}
-                      </div>
-                    )}
-
-                    {/* Links */}
-                    {(p.githubRepoUrl || p.liveDemoUrl) && (
-                      <div className="mt-4 flex items-center gap-3 pt-3 border-t border-white/[0.05] text-xs">
-                        {p.githubRepoUrl && (
-                          <a
-                            href={p.githubRepoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-neutral-400 hover:text-white transition-colors"
-                          >
-                            <GithubIcon className="h-3 w-3" />
-                            <span>Repository</span>
-                          </a>
-                        )}
-                        {p.liveDemoUrl && (
-                          <a
-                            href={p.liveDemoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-neutral-400 hover:text-white transition-colors"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            <span>Live Demo</span>
-                          </a>
-                        )}
                       </div>
                     )}
                   </div>

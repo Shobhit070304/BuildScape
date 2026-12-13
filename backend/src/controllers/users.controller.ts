@@ -54,8 +54,6 @@ export const getPublicUserProfile = asyncHandler(async (req, res) => {
         isCompleted: Boolean(e.completedAt),
         completedAt: e.completedAt,
         enrolledAt: e.enrolledAt,
-        githubRepoUrl: e.githubRepoUrl,
-        liveDemoUrl: e.liveDemoUrl,
       };
     });
 

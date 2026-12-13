@@ -4,7 +4,7 @@ import { feedbackService } from "../services/feedback.service";
 import { User } from "../models/User";
 import { Project } from "../models/Project";
 import { UserProjectEnrollment } from "../models/UserProjectEnrollment";
-import { cacheAside, cacheKeys, showcasesCacheKeys } from "../services/cache.service";
+import { cacheAside, cacheKeys } from "../services/cache.service";
 
 // Keep HTTP parsing and response formatting in controllers.
 export const getPublicStats = asyncHandler(async (_req, res) => {
@@ -29,57 +29,6 @@ export const getPublicStats = asyncHandler(async (_req, res) => {
 
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
   res.json({ stats });
-});
-
-export const getVerifiedShowcases = asyncHandler(async (_req, res) => {
-  const showcases = await cacheAside(
-    showcasesCacheKeys.verified,
-    async () => {
-      const verified = await UserProjectEnrollment.find({
-        isVerified: true,
-        "verificationDetails.commitSha": { $exists: true, $ne: "" },
-      })
-        .populate("userId", "name avatar username")
-        .populate("projectId", "title slug track difficulty shortDescription")
-        .sort({ verifiedAt: -1 })
-        .limit(30)
-        .lean();
-
-      return verified
-        .filter((e) => e.projectId && e.userId)
-        .map((e) => {
-          const u = e.userId as unknown as { name: string; avatar?: string; username: string };
-          const p = e.projectId as unknown as {
-            title: string;
-            slug: string;
-            track: string;
-            difficulty: string;
-            shortDescription?: string;
-          };
-          return {
-            id: e.certificateId || e._id.toString(),
-            title: p.title,
-            track: p.track,
-            difficulty: p.difficulty,
-            description:
-              p.shortDescription ||
-              `Repository checks recorded for ${p.title}. BuildScape does not inspect or certify the source code.`,
-            authorName: u.name,
-            authorHandle: `@${u.username}`,
-            authorAvatar: u.avatar,
-            timeAgo: e.verifiedAt ? new Date(e.verifiedAt).toLocaleDateString() : "recently",
-            repoUrl: e.githubRepoUrl || "",
-            demoUrl: e.liveDemoUrl || undefined,
-            projectSlug: p.slug,
-            certificateId: e.certificateId,
-          };
-        });
-    },
-    120
-  );
-
-  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
-  res.json({ showcases });
 });
 
 export const listProjects = asyncHandler(async (req, res) => {
@@ -184,30 +133,6 @@ export const toggleTaskProgress = asyncHandler(async (req, res) => {
     typeof completed === "boolean" ? completed : undefined
   );
   res.json(result);
-});
-
-export const verifyProjectSubmission = asyncHandler(async (req, res) => {
-  const { slug } = req.params;
-  const { githubRepoUrl, liveDemoUrl } = req.body ?? {};
-  if (!githubRepoUrl || typeof githubRepoUrl !== "string") {
-    res.status(400).json({ message: "githubRepoUrl is required" });
-    return;
-  }
-  const result = await projectsService.verifyProjectSubmission(
-    req.user!.userId,
-    String(slug),
-    {
-      githubRepoUrl,
-      liveDemoUrl: typeof liveDemoUrl === "string" ? liveDemoUrl : undefined,
-    }
-  );
-  res.json(result);
-});
-
-export const getProjectCertificate = asyncHandler(async (req, res) => {
-  const { certificateId } = req.params;
-  const certificate = await projectsService.getCertificate(String(certificateId));
-  res.json({ certificate });
 });
 
 export const toggleSaveProject = asyncHandler(async (req, res) => {

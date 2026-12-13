@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
+import { GitHubSignInButton } from "@/components/GitHubSignInButton";
 import { ArrowLeft, AlertCircle, Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Logo } from "@/components/Logo";
@@ -14,9 +15,10 @@ export function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextUrl = searchParams.get("next") || "/profile";
+  const authErrorParam = searchParams.get("authError");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(authErrorParam);
 
   // If already authenticated, redirect straight to target page
   useEffect(() => {
@@ -77,11 +79,11 @@ export function LoginContent() {
               Welcome to BuildScape
             </h1>
             <p className="mt-2 text-xs sm:text-sm text-neutral-400 leading-relaxed max-w-xs sm:max-w-sm">
-              Please sign in with your Google account to access your workspace.
+              Sign in with Google or GitHub to access your workspace.
             </p>
 
-            {/* Google OAuth Button - Fully Centered */}
-            <div className="mt-6 mb-2 flex flex-col items-center justify-center w-full">
+            {/* OAuth Sign-In Buttons */}
+            <div className="mt-6 mb-2 flex flex-col items-center justify-center w-full gap-3">
               <div className="flex justify-center items-center">
                 <div className="rounded-full bg-white p-0.5 shadow-md transition-transform hover:scale-[1.01]">
                   <GoogleSignInButton
@@ -100,6 +102,18 @@ export function LoginContent() {
                   />
                 </div>
               </div>
+
+              <div className="flex items-center gap-3 w-[290px]">
+                <span className="h-px flex-1 bg-white/10" />
+                <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-500">or</span>
+                <span className="h-px flex-1 bg-white/10" />
+              </div>
+
+              <GitHubSignInButton
+                nextPath={nextUrl}
+                onError={(msg) => setError(msg)}
+                className="w-[290px] py-2.5"
+              />
 
               {isSubmitting && (
                 <div className="mt-3 flex items-center justify-center gap-2 text-xs text-indigo-400 font-medium">

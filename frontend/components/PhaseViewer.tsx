@@ -20,9 +20,6 @@ import {
   Trash2,
   Clock,
   Check,
-  ShieldCheck,
-  Award,
-  ExternalLink,
   MessageSquare,
 } from "lucide-react";
 import type { Project, Phase } from "@/lib/projects";
@@ -31,7 +28,6 @@ import { useAuth } from "@/context/AuthContext";
 import { AssistantDrawer } from "./AssistantDrawer";
 import { trackProductEvent } from "@/lib/analytics";
 import { MarkdownContent } from "./MarkdownContent";
-import { ProjectVerificationModal } from "./ProjectVerificationModal";
 import { api, type CurriculumIssueCategory } from "@/lib/api";
 
 function PhaseSidebarItem({
@@ -224,7 +220,6 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
   const [issueMessage, setIssueMessage] = useState("");
   const [issueSaving, setIssueSaving] = useState(false);
   const [issueFeedback, setIssueFeedback] = useState("");
-  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
   const savedPhaseRestored = useRef(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
@@ -233,15 +228,10 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
     currentPhaseIndex,
     completed,
     completedTasks,
-    isVerified,
-    certificateId,
-    githubRepoUrl,
-    liveDemoUrl,
     hydrated,
     togglePhase,
     toggleTask,
     isTaskCompleted,
-    setVerificationSuccess,
     isCompleted,
     clearProgress,
     setActivePhase,
@@ -569,22 +559,6 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                 )}
               </button>
             )}
-
-            {/* Verify Build / Certificate Header Button when all phases completed */}
-            {enrolled && hydrated && allDone && !guestPreview && (
-              <button
-                type="button"
-                onClick={() => setVerificationModalOpen(true)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                  isVerified
-                    ? "border border-emerald-500/40 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-950/50"
-                    : "border border-white/20 bg-white/[0.08] text-white hover:bg-white/[0.15] shadow-xs"
-                }`}
-              >
-                <ShieldCheck className={`h-3.5 w-3.5 ${isVerified ? "text-emerald-400" : "text-white"}`} />
-                <span>{isVerified ? "Verified Proof" : "Verify Build"}</span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -608,45 +582,13 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                         <h4 className="text-sm font-semibold text-emerald-300">
                           {guestPreview ? "Sample checklist complete" : "All Phases Completed!"}
                         </h4>
-                        {isVerified && (
-                          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                            <ShieldCheck className="h-3 w-3" />
-                            Verified Proof of Work
-                          </span>
-                        )}
                       </div>
                       <p className="text-xs text-neutral-300 mt-1 max-w-xl leading-relaxed">
                         {guestPreview
-                          ? "This sample checklist is saved in this browser. Build and test your project locally; this preview does not issue a certificate."
-                          : isVerified
-                            ? `Your repository passed the listed checks. Certificate ID: ${certificateId}`
-                            : "You marked these phases complete. Repository submission and its checks are separate from this checklist."}
+                          ? "This sample checklist is saved in this browser. Build and test your project locally as you go."
+                          : "You have marked all phases of this project guide complete. Keep building and experimenting in your own environment!"}
                       </p>
                     </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-2">
-                    {isVerified && certificateId ? (
-                      <Link
-                        href={`/verify/${certificateId}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30"
-                      >
-                        <Award className="h-3.5 w-3.5" />
-                        <span>View Certificate</span>
-                        <ExternalLink className="h-3 w-3 opacity-70" />
-                      </Link>
-                    ) : !guestPreview ? (
-                      <button
-                        type="button"
-                        onClick={() => setVerificationModalOpen(true)}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-black transition-all hover:bg-neutral-200 shadow-sm active:scale-95"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Verify & Claim Certificate</span>
-                      </button>
-                    ) : null}
                   </div>
                 </div>
               )}
@@ -1088,19 +1030,6 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
           </div>
         </div>
       )}
-
-      {/* Verification & Proof of Work Modal */}
-      <ProjectVerificationModal
-        project={project}
-        isOpen={verificationModalOpen}
-        onClose={() => setVerificationModalOpen(false)}
-        existingCertificateId={certificateId}
-        existingGithubUrl={githubRepoUrl}
-        existingLiveUrl={liveDemoUrl}
-        onVerified={(data) => {
-          setVerificationSuccess(data);
-        }}
-      />
     </div>
   );
 }

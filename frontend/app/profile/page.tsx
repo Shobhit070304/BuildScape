@@ -15,15 +15,16 @@ import {
   ShieldCheck,
   Sparkles,
   ExternalLink,
-  BookOpen,
   Star,
   Bookmark,
   Pencil,
+  Shield,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
-import { ProjectVerificationModal } from "@/components/ProjectVerificationModal";
 import { ActivityHeatmap } from "@/components/ActivityHeatmap";
 import { ReviewModal } from "@/components/ReviewModal";
+import { AccountSecurityModal } from "@/components/AccountSecurityModal";
+import { GitHubSignInButton } from "@/components/GitHubSignInButton";
 import { useAuth } from "@/context/AuthContext";
 import {
   api,
@@ -79,6 +80,7 @@ export default function ProfilePage() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showIssuesModal, setShowIssuesModal] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
 
   // Profile Edit fields
   const [usernameDraft, setUsernameDraft] = useState("");
@@ -92,14 +94,6 @@ export default function ProfilePage() {
   const [skillsList, setSkillsList] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
-
-  const [selectedProjectForVerify, setSelectedProjectForVerify] = useState<{
-    slug: string;
-    title: string;
-    repoUrl?: string | null;
-    liveUrl?: string | null;
-    certificateId?: string | null;
-  } | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -202,7 +196,9 @@ export default function ProfilePage() {
 
   const totalCompletedPhases = enrollments.reduce((acc, curr) => acc + curr.completedCount, 0);
 
-  const joinedMonthYear = "Aug 2026";
+  const joinedMonthYear = user?.createdAt
+    ? new Date(user.createdAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })
+    : "Member";
 
   return (
     <>
@@ -233,17 +229,24 @@ export default function ProfilePage() {
                 BuildScape Profile
               </h1>
               <p className="mb-6 text-xs text-neutral-400 leading-relaxed">
-                Sign in with Google to view your active projects and developer stats.
+                Sign in with Google or GitHub to view your active projects and developer stats.
               </p>
-              <div className="flex justify-center scale-95 origin-center">
-                <GoogleSignInButton
-                  onSuccess={(res) => {
-                    if (res.credential) void login(res.credential);
-                  }}
-                  onError={() => setSignInError("Sign-in failed. Please try again.")}
-                  shape="pill"
-                  theme="filled_black"
-                  size="medium"
+              <div className="flex flex-col items-center gap-3">
+                <div className="flex justify-center scale-95 origin-center">
+                  <GoogleSignInButton
+                    onSuccess={(res) => {
+                      if (res.credential) void login(res.credential);
+                    }}
+                    onError={() => setSignInError("Sign-in failed. Please try again.")}
+                    shape="pill"
+                    theme="filled_black"
+                    size="medium"
+                  />
+                </div>
+                <GitHubSignInButton
+                  nextPath="/profile"
+                  onError={(msg) => setSignInError(msg)}
+                  className="w-60"
                 />
               </div>
               {signInError && <p className="mt-3 text-xs text-rose-300">{signInError}</p>}
@@ -411,24 +414,6 @@ export default function ProfilePage() {
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 ml-3">
-                              {isComplete && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedProjectForVerify({
-                                      slug: item.project.slug,
-                                      title: item.project.title,
-                                      repoUrl: item.githubRepoUrl,
-                                      liveUrl: item.liveDemoUrl,
-                                      certificateId: item.certificateId,
-                                    })
-                                  }
-                                  className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                                >
-                                  <ShieldCheck className="h-3 w-3" />
-                                  <span>{item.isVerified ? "Proof" : "Verify"}</span>
-                                </button>
-                              )}
                               <Link
                                 href={`/projects/${item.project.slug}/workspace`}
                                 className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 group-hover:text-white transition-colors cursor-pointer"
@@ -609,20 +594,21 @@ export default function ProfilePage() {
 
                   <button
                     type="button"
+                    onClick={() => setShowSecurityModal(true)}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-neutral-300 hover:bg-white/4 hover:text-white transition-colors cursor-pointer text-left"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Security, Sessions &amp; Data</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setShowReviewModal(true)}
                     className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-neutral-300 hover:bg-white/4 hover:text-white transition-colors cursor-pointer text-left"
                   >
                     <Star className="h-3.5 w-3.5 text-amber-400" />
                     <span>Review BuildScape</span>
                   </button>
-
-                  <Link
-                    href="/showcases"
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-neutral-300 hover:bg-white/4 hover:text-white transition-colors"
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-neutral-400" />
-                    <span>Browse Showcases</span>
-                  </Link>
 
                   <button
                     type="button"
@@ -854,32 +840,6 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* Verification Modal for Certificate */}
-        {selectedProjectForVerify && (
-          <ProjectVerificationModal
-            project={selectedProjectForVerify}
-            isOpen={Boolean(selectedProjectForVerify)}
-            onClose={() => setSelectedProjectForVerify(null)}
-            existingCertificateId={selectedProjectForVerify.certificateId}
-            existingGithubUrl={selectedProjectForVerify.repoUrl}
-            existingLiveUrl={selectedProjectForVerify.liveUrl}
-            onVerified={(data) => {
-              setEnrollments((prev) =>
-                prev.map((e) =>
-                  e.project.slug === selectedProjectForVerify.slug
-                    ? {
-                        ...e,
-                        isVerified: true,
-                        certificateId: data.certificateId,
-                        githubRepoUrl: data.githubRepoUrl,
-                        liveDemoUrl: data.liveDemoUrl || e.liveDemoUrl,
-                      }
-                    : e
-                )
-              );
-            }}
-          />
-        )}
         {/* Review Modal */}
         <ReviewModal
           isOpen={showReviewModal}
@@ -888,13 +848,21 @@ export default function ProfilePage() {
             setMyReview({
               id: r.id,
               rating: r.rating,
-              headline: r.headline || "Verified Builder",
+              headline: r.headline || "BuildScape Builder",
               comment: r.comment,
               createdAt: r.createdAt,
             });
           }}
           onReviewDeleted={() => setMyReview(null)}
         />
+
+        {/* Security, Sessions, Export & Account Deletion Modal */}
+        {showSecurityModal && (
+          <AccountSecurityModal
+            isOpen={showSecurityModal}
+            onClose={() => setShowSecurityModal(false)}
+          />
+        )}
       </main>
     </>
   );

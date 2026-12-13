@@ -17,6 +17,7 @@ import type { Project } from "@/lib/projects";
 import { useAuth } from "@/context/AuthContext";
 import type { ProgressController } from "@/hooks/useProgress";
 import { api } from "@/lib/api";
+import { GitHubSignInButton } from "@/components/GitHubSignInButton";
 
 const GoogleSignInButton = dynamic(
   () => import("@/components/GoogleSignInButton").then((m) => m.GoogleSignInButton),
@@ -114,10 +115,10 @@ export function ProjectEnrollmentBox({ project, progress }: ProjectEnrollmentBox
               <span>Sign in to save progress</span>
             </div>
             <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Sign in with Google in one click to unlock the workspace, track completed phases, and save private notes.
+              Sign in with Google or GitHub in one click to unlock the workspace, track completed phases, and save private notes.
             </p>
           </div>
-          <div className="w-full flex justify-center py-1">
+          <div className="w-full flex flex-col items-center gap-2.5 py-1">
             <GoogleSignInButton
               onSuccess={(credentialResponse) => {
                 if (credentialResponse.credential) {
@@ -132,6 +133,11 @@ export function ProjectEnrollmentBox({ project, progress }: ProjectEnrollmentBox
               theme="filled_black"
               text="continue_with"
               width="100%"
+            />
+            <GitHubSignInButton
+              nextPath={`/projects/${project.slug}`}
+              onError={(msg) => setActionError(msg)}
+              className="w-full rounded-lg!"
             />
           </div>
         </div>

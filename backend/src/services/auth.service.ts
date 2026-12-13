@@ -1,14 +1,123 @@
+import { randomUUID } from "node:crypto";
+import type { Request } from "express";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
+import mongoose, { Types } from "mongoose";
 import { env } from "../config/env";
-import { userRepository } from "../repositories/users.repository";
-import { HttpError } from "./httpError";
+import { getRedisClient } from "../config/redis";
+import { CurriculumIssue } from "../models/CurriculumIssue";
+import { Discussion } from "../models/Discussion";
+import { DiscussionComment } from "../models/DiscussionComment";
 import { ProductEvent } from "../models/ProductEvent";
+import { Review } from "../models/Review";
+import { User, type IUser } from "../models/User";
+import { UserMilestoneTaskProgress } from "../models/UserMilestoneTaskProgress";
+import { UserPhaseNote } from "../models/UserPhaseNote";
+import { UserProjectEnrollment } from "../models/UserProjectEnrollment";
+import { UserSession, type AuthProvider } from "../models/UserSession";
+import { UserTaskProgress } from "../models/UserTaskProgress";
+import { userRepository } from "../repositories/users.repository";
+import { invalidateProjectCountsCache, invalidateReviewsCache } from "./cache.service";
+import { HttpError } from "./httpError";
+import { SESSION_TTL_SECONDS, sessionService } from "./session.service";
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
+const OAUTH_STATE_PREFIX = "buildscape:v1:oauth:state:";
+
+interface GitHubStatePayload {
+  nonce: string;
+  next: string;
+  mode: "login" | "link";
+  linkUserId?: string;
+}
+
+interface GitHubUserResponse {
+  id: number;
+  login: string;
+  name?: string | null;
+  avatar_url?: string | null;
+  html_url?: string | null;
+  bio?: string | null;
+  location?: string | null;
+}
+
+interface GitHubEmailItem {
+  email: string;
+  primary: boolean;
+  verified: boolean;
+}
+
+export function sanitizeNextPath(rawNext: unknown): string {
+  if (typeof rawNext !== "string") return "/profile";
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return "/profile";
+  }
+  return trimmed.slice(0, 200);
+}
+
+function resolveGitHubCallbackUrl(req: Request): string {
+  if (env.GITHUB_CALLBACK_URL) return env.GITHUB_CALLBACK_URL;
+  const host = req.get("host");
+  if (!host) return `http://localhost:${env.PORT}/api/auth/github/callback`;
+  return `${req.protocol}://${host}/api/auth/github/callback`;
+}
+
+export function formatAuthUser(user: IUser & { _id: Types.ObjectId }) {
+  const authProviders: AuthProvider[] = [];
+  if (user.googleId) authProviders.push("google");
+  if (user.githubId) authProviders.push("github");
+
+  return {
+    id: user._id.toString(),
+    email: user.email,
+    name: user.name,
+    username: user.username,
+    avatar: user.avatar,
+    bio: user.bio ?? "",
+    location: user.location ?? "",
+    githubUrl: user.githubUrl ?? "",
+    twitterUrl: user.twitterUrl ?? "",
+    portfolioUrl: user.portfolioUrl ?? "",
+    linkedinUrl: user.linkedinUrl ?? "",
+    skills: user.skills ?? [],
+    savedProjects: user.savedProjects ?? [],
+    role: user.role,
+    authProviders,
+    createdAt: user.createdAt,
+  };
+}
+
+async function issueSessionToken(
+  user: IUser & { _id: Types.ObjectId },
+  provider: AuthProvider,
+  meta: { userAgent: string; ipAddress: string }
+): Promise<string> {
+  const sessionId = await sessionService.createSession({
+    userId: user._id.toString(),
+    provider,
+    userAgent: meta.userAgent,
+    ipAddress: meta.ipAddress,
+  });
+
+  return jwt.sign(
+    {
+      userId: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      role: user.role ?? "user",
+      jti: sessionId,
+    },
+    env.JWT_SECRET,
+    { expiresIn: SESSION_TTL_SECONDS }
+  );
+}
 
 // Verify Google credentials, persist the user, and issue the app session token.
-export async function loginWithGoogle(credential: string) {
+export async function loginWithGoogle(
+  credential: string,
+  meta: { userAgent: string; ipAddress: string }
+) {
   let ticket;
   try {
     ticket = await googleClient.verifyIdToken({ idToken: credential, audience: env.GOOGLE_CLIENT_ID });
@@ -34,30 +143,173 @@ export async function loginWithGoogle(credential: string) {
   if (isNew) void ProductEvent.create({ name: "signup" }).catch(() => undefined);
   if (!user) throw new HttpError(500, "Could not create your account");
 
-  const effectiveRole = user.role ?? role;
-  const token = jwt.sign(
-    { userId: user._id.toString(), email: user.email, name: user.name, role: effectiveRole },
-    env.JWT_SECRET,
-    { expiresIn: "7d" }
-  );
+  const token = await issueSessionToken(user, "google", meta);
   return {
     token,
-    user: {
-      id: user._id,
-      email: user.email,
-      name: user.name,
-      username: user.username,
-      avatar: user.avatar,
-      bio: user.bio,
-      location: user.location,
-      githubUrl: user.githubUrl,
-      twitterUrl: user.twitterUrl,
-      portfolioUrl: user.portfolioUrl,
-      linkedinUrl: user.linkedinUrl,
-      skills: user.skills,
-      savedProjects: user.savedProjects ?? [],
-      role: effectiveRole,
+    user: formatAuthUser(user),
+  };
+}
+
+export function getAuthProvidersStatus() {
+  return {
+    google: Boolean(env.GOOGLE_CLIENT_ID),
+    github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+  };
+}
+
+export async function getGitHubAuthorizeUrl(input: {
+  next: unknown;
+  req: Request;
+  linkUserId?: string;
+}): Promise<string> {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
+    throw new HttpError(503, "GitHub sign-in is not configured on the server yet.");
+  }
+
+  const safeNext = sanitizeNextPath(input.next);
+  const nonce = randomUUID();
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(`${OAUTH_STATE_PREFIX}${nonce}`, "1", { ex: 600 }).catch(() => undefined);
+  }
+
+  const statePayload: GitHubStatePayload = {
+    nonce,
+    next: safeNext,
+    mode: input.linkUserId ? "link" : "login",
+    linkUserId: input.linkUserId,
+  };
+  const state = jwt.sign(statePayload, env.JWT_SECRET, { expiresIn: "10m" });
+
+  const params = new URLSearchParams({
+    client_id: env.GITHUB_CLIENT_ID,
+    redirect_uri: resolveGitHubCallbackUrl(input.req),
+    scope: "read:user user:email",
+    state,
+  });
+
+  return `https://github.com/login/oauth/authorize?${params.toString()}`;
+}
+
+export async function handleGitHubOAuthCallback(input: {
+  code: string;
+  state: string;
+  req: Request;
+  meta: { userAgent: string; ipAddress: string };
+}) {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
+    throw new HttpError(503, "GitHub sign-in is not configured.");
+  }
+
+  let parsedState: GitHubStatePayload;
+  try {
+    parsedState = jwt.verify(input.state, env.JWT_SECRET) as GitHubStatePayload;
+  } catch {
+    throw new HttpError(400, "Invalid or expired GitHub login state. Please try again.");
+  }
+
+  if (!parsedState?.nonce) {
+    throw new HttpError(400, "Invalid OAuth state.");
+  }
+
+  const redis = getRedisClient();
+  if (redis) {
+    const key = `${OAUTH_STATE_PREFIX}${parsedState.nonce}`;
+    const stored = await redis.get<string>(key).catch(() => null);
+    if (!stored) {
+      throw new HttpError(400, "This GitHub login session has expired or was already used.");
+    }
+    await redis.del(key).catch(() => undefined);
+  }
+
+  const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    signal: AbortSignal.timeout(8_000),
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
     },
+    body: JSON.stringify({
+      client_id: env.GITHUB_CLIENT_ID,
+      client_secret: env.GITHUB_CLIENT_SECRET,
+      code: input.code,
+      redirect_uri: resolveGitHubCallbackUrl(input.req),
+    }),
+  });
+
+  if (!tokenRes.ok) {
+    throw new HttpError(502, "Failed to exchange GitHub authorization code.");
+  }
+
+  const tokenData = (await tokenRes.json()) as { access_token?: string; error_description?: string };
+  if (!tokenData.access_token) {
+    throw new HttpError(401, tokenData.error_description || "GitHub authorization was denied.");
+  }
+
+  const ghHeaders = {
+    Authorization: `Bearer ${tokenData.access_token}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "BuildScape-Auth",
+  };
+
+  const [ghUserRes, ghEmailsRes] = await Promise.all([
+    fetch("https://api.github.com/user", { headers: ghHeaders, signal: AbortSignal.timeout(8_000) }),
+    fetch("https://api.github.com/user/emails", { headers: ghHeaders, signal: AbortSignal.timeout(8_000) }),
+  ]);
+
+  if (!ghUserRes.ok || !ghEmailsRes.ok) {
+    throw new HttpError(502, "Could not fetch your GitHub account details.");
+  }
+
+  const ghUser = (await ghUserRes.json()) as GitHubUserResponse;
+  const ghEmails = (await ghEmailsRes.json()) as GitHubEmailItem[];
+
+  const verifiedEmail =
+    ghEmails.find((e) => e.primary && e.verified)?.email ??
+    ghEmails.find((e) => e.verified)?.email;
+
+  if (!ghUser?.id || !verifiedEmail) {
+    throw new HttpError(401, "A GitHub account with a verified email address is required.");
+  }
+
+  const email = verifiedEmail.trim().toLowerCase();
+  const isAdmin = Boolean(env.ADMIN_EMAIL && email === env.ADMIN_EMAIL);
+  const role: "user" | "admin" = isAdmin ? "admin" : "user";
+
+  const result = await userRepository.upsertGithubUser({
+    githubId: String(ghUser.id),
+    email,
+    name: (ghUser.name || ghUser.login || email.split("@")[0]).trim().slice(0, 50),
+    avatar: ghUser.avatar_url ?? undefined,
+    githubUrl: ghUser.html_url ?? undefined,
+    bio: ghUser.bio ?? undefined,
+    location: ghUser.location ?? undefined,
+    role,
+    linkUserId: parsedState.mode === "link" ? parsedState.linkUserId : undefined,
+  });
+
+  if (result.conflict) {
+    throw new HttpError(409, "That GitHub account is already linked to another BuildScape user.");
+  }
+  if (!result.user) {
+    throw new HttpError(500, "Could not sign in with GitHub.");
+  }
+  if (result.isNew) {
+    void ProductEvent.create({ name: "signup" }).catch(() => undefined);
+  }
+
+  const nextPath = sanitizeNextPath(parsedState.next);
+  if (parsedState.mode === "link") {
+    return {
+      token: null,
+      redirectPath: nextPath,
+    };
+  }
+
+  const token = await issueSessionToken(result.user, "github", input.meta);
+  return {
+    token,
+    redirectPath: nextPath,
   };
 }
 
@@ -162,4 +414,143 @@ export async function updateUserProfile(
   const user = await userRepository.updateProfile(userId, cleanData);
   if (!user) throw new HttpError(404, "User not found");
   return user;
+}
+
+export async function exportUserData(userId: string) {
+  if (!Types.ObjectId.isValid(userId)) throw new HttpError(400, "Invalid user ID");
+  const uid = new Types.ObjectId(userId);
+
+  const user = await User.findById(uid).select("-__v -googleId -githubId -tokenValidAfter").lean();
+  if (!user) throw new HttpError(404, "User not found");
+
+  const [
+    enrollments,
+    completedPhases,
+    completedTasks,
+    notes,
+    issues,
+    review,
+    discussions,
+    comments,
+    sessions,
+  ] = await Promise.all([
+    UserProjectEnrollment.find({ userId: uid }).populate("projectId", "slug title track difficulty").lean(),
+    UserTaskProgress.find({ userId: uid }).populate("projectId", "slug title").lean(),
+    UserMilestoneTaskProgress.find({ userId: uid }).populate("projectId", "slug title").lean(),
+    UserPhaseNote.find({ userId: uid }).populate("projectId", "slug title").lean(),
+    CurriculumIssue.find({ userId: uid }).populate("projectId", "slug title").lean(),
+    Review.findOne({ userId: uid }).lean(),
+    Discussion.find({ author: uid }).select("-upvotes").lean(),
+    DiscussionComment.find({ author: uid }).select("-upvotes").lean(),
+    UserSession.find({ userId: uid }).select("provider userAgent ipAddress lastActiveAt revokedAt expiresAt createdAt").lean(),
+  ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    account: {
+      id: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      username: user.username,
+      bio: user.bio,
+      location: user.location,
+      githubUrl: user.githubUrl,
+      twitterUrl: user.twitterUrl,
+      portfolioUrl: user.portfolioUrl,
+      linkedinUrl: user.linkedinUrl,
+      skills: user.skills,
+      savedProjects: user.savedProjects,
+      role: user.role,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    },
+    enrollments,
+    completedPhases,
+    completedTasks,
+    phaseNotes: notes,
+    reportedIssues: issues,
+    review,
+    discussions,
+    comments,
+    sessions,
+  };
+}
+
+export async function deleteUserAccount(userId: string, confirmation: unknown): Promise<void> {
+  if (confirmation !== "DELETE") {
+    throw new HttpError(400, 'Please type "DELETE" to confirm permanent account deletion.');
+  }
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new HttpError(400, "Invalid user ID");
+  }
+
+  const uid = new Types.ObjectId(userId);
+  const existing = await User.findById(uid).select("_id").lean();
+  if (!existing) throw new HttpError(404, "User not found");
+
+  await sessionService.revokeAllUserSessions(userId);
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const userDiscussions = await Discussion.find({ author: uid }).select("_id").session(session).lean();
+      const userDiscussionIds = userDiscussions.map((d) => d._id);
+
+      if (userDiscussionIds.length > 0) {
+        await DiscussionComment.deleteMany({ discussionId: { $in: userDiscussionIds } }, { session });
+        await Discussion.deleteMany({ _id: { $in: userDiscussionIds } }, { session });
+      }
+
+      // Clean up comments made by this user on other discussions.
+      const userComments = await DiscussionComment.find({ author: uid })
+        .select("_id discussionId isAcceptedSolution")
+        .session(session)
+        .lean();
+
+      if (userComments.length > 0) {
+        const replyDecrementMap = new Map<string, number>();
+        const acceptedCommentIds: Types.ObjectId[] = [];
+        for (const comment of userComments) {
+          const did = comment.discussionId.toString();
+          replyDecrementMap.set(did, (replyDecrementMap.get(did) ?? 0) + 1);
+          if (comment.isAcceptedSolution) acceptedCommentIds.push(comment._id);
+        }
+
+        for (const [did, dec] of replyDecrementMap.entries()) {
+          await Discussion.updateOne(
+            { _id: new Types.ObjectId(did) },
+            { $inc: { replyCount: -dec } },
+            { session }
+          );
+        }
+        if (acceptedCommentIds.length > 0) {
+          await Discussion.updateMany(
+            { acceptedCommentId: { $in: acceptedCommentIds } },
+            { $set: { isResolved: false }, $unset: { acceptedCommentId: 1 } },
+            { session }
+          );
+        }
+
+        await DiscussionComment.deleteMany({ author: uid }, { session });
+      }
+
+      // Remove user's upvotes on remaining discussions & comments.
+      await Promise.all([
+        Discussion.updateMany({ upvotes: uid }, { $pull: { upvotes: uid }, $inc: { upvoteCount: -1 } }, { session }),
+        DiscussionComment.updateMany({ upvotes: uid }, { $pull: { upvotes: uid }, $inc: { upvoteCount: -1 } }, { session }),
+        UserProjectEnrollment.deleteMany({ userId: uid }, { session }),
+        UserTaskProgress.deleteMany({ userId: uid }, { session }),
+        UserMilestoneTaskProgress.deleteMany({ userId: uid }, { session }),
+        UserPhaseNote.deleteMany({ userId: uid }, { session }),
+        CurriculumIssue.deleteMany({ userId: uid }, { session }),
+        Review.deleteMany({ userId: uid }, { session }),
+        UserSession.deleteMany({ userId: uid }, { session }),
+        User.deleteOne({ _id: uid }, { session }),
+      ]);
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  await Promise.all([invalidateReviewsCache(), invalidateProjectCountsCache()]);
 }

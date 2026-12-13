@@ -10,11 +10,6 @@ interface ProgressState {
   currentPhaseIndex: number;
   completed: string[];
   completedTasks: Record<string, string[]>;
-  isVerified: boolean;
-  verifiedAt: string | null;
-  certificateId: string | null;
-  githubRepoUrl: string | null;
-  liveDemoUrl: string | null;
   hydrated: boolean;
   loadError: string | null;
 }
@@ -70,11 +65,6 @@ export function useProgress(
     currentPhaseIndex: 0,
     completed: [],
     completedTasks: {},
-    isVerified: false,
-    verifiedAt: null,
-    certificateId: null,
-    githubRepoUrl: null,
-    liveDemoUrl: null,
     hydrated: false,
     loadError: null,
   });
@@ -118,11 +108,6 @@ export function useProgress(
         currentPhaseIndex: data.currentPhaseIndex,
         completed: data.completedPhases.map((p) => p.phaseId),
         completedTasks: data.completedTasks || {},
-        isVerified: Boolean(data.isVerified),
-        verifiedAt: data.verifiedAt || null,
-        certificateId: data.certificateId || null,
-        githubRepoUrl: data.githubRepoUrl || null,
-        liveDemoUrl: data.liveDemoUrl || null,
         hydrated: true,
         loadError: null,
       });
@@ -134,11 +119,6 @@ export function useProgress(
         currentPhaseIndex: 0,
         completed: [],
         completedTasks: {},
-        isVerified: false,
-        verifiedAt: null,
-        certificateId: null,
-        githubRepoUrl: null,
-        liveDemoUrl: null,
         hydrated: true,
         loadError: error instanceof Error ? error.message : "Could not load enrollment status.",
       });
@@ -158,11 +138,6 @@ export function useProgress(
           currentPhaseIndex: snapshot.currentPhaseIndex,
           completed: snapshot.completed,
           completedTasks: snapshot.completedTasks,
-          isVerified: false,
-          verifiedAt: null,
-          certificateId: null,
-          githubRepoUrl: null,
-          liveDemoUrl: null,
           hydrated: true,
           loadError: null,
         });
@@ -235,11 +210,6 @@ export function useProgress(
                 currentPhaseIndex: fresh.currentPhaseIndex,
                 completed: fresh.completedPhases.map((p) => p.phaseId),
                 completedTasks: fresh.completedTasks || {},
-                isVerified: Boolean(fresh.isVerified),
-                verifiedAt: fresh.verifiedAt || null,
-                certificateId: fresh.certificateId || null,
-                githubRepoUrl: fresh.githubRepoUrl || null,
-                liveDemoUrl: fresh.liveDemoUrl || null,
                 hydrated: true,
                 loadError: null,
               });
@@ -352,20 +322,6 @@ export function useProgress(
     [state.completed, state.completedTasks, state.currentPhaseIndex, user, projectSlug, guestPreview]
   );
 
-  const setVerificationSuccess = useCallback(
-    (data: { isVerified: boolean; certificateId: string; verifiedAt: string; githubRepoUrl: string; liveDemoUrl?: string }) => {
-      setState((prev) => ({
-        ...prev,
-        isVerified: data.isVerified,
-        certificateId: data.certificateId,
-        verifiedAt: data.verifiedAt,
-        githubRepoUrl: data.githubRepoUrl,
-        liveDemoUrl: data.liveDemoUrl || null,
-      }));
-    },
-    []
-  );
-
   const setActivePhase = useCallback((phaseId: string, index: number) => {
     if (!user && !guestPreview) return;
     setState((prev) => ({ ...prev, currentPhaseIndex: index }));
@@ -412,11 +368,6 @@ export function useProgress(
     currentPhaseIndex: belongsToCurrentUser ? state.currentPhaseIndex : 0,
     completed: belongsToCurrentUser ? state.completed : [],
     completedTasks: belongsToCurrentUser ? state.completedTasks : {},
-    isVerified: belongsToCurrentUser && state.isVerified,
-    verifiedAt: belongsToCurrentUser ? state.verifiedAt : null,
-    certificateId: belongsToCurrentUser ? state.certificateId : null,
-    githubRepoUrl: belongsToCurrentUser ? state.githubRepoUrl : null,
-    liveDemoUrl: belongsToCurrentUser ? state.liveDemoUrl : null,
     hydrated: enabled && (guestPreview
       ? belongsToCurrentUser && state.hydrated
       : (!authLoading && !user) || (belongsToCurrentUser && state.hydrated)),
@@ -425,7 +376,6 @@ export function useProgress(
     togglePhase,
     toggleTask,
     isTaskCompleted,
-    setVerificationSuccess,
     setActivePhase,
     isCompleted,
     clearProgress,
