@@ -7,11 +7,23 @@ export const getGlobalReviews = asyncHandler(async (_req, res) => {
   const result = await cacheAside(
     cacheKeys.reviewsGlobal,
     async () => {
-      const reviews = await Review.find({ isFeatured: true })
-        .populate("userId", "name username avatar githubUrl")
-        .sort({ createdAt: -1 })
-        .limit(20)
-        .lean();
+      const [reviews, aggStats] = await Promise.all([
+        Review.find({ isFeatured: true })
+          .populate("userId", "name username avatar githubUrl")
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .lean(),
+        Review.aggregate<{ total: number; avgRating: number }>([
+          { $match: { isFeatured: true } },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              avgRating: { $avg: "$rating" },
+            },
+          },
+        ]),
+      ]);
 
       const formattedReviews = reviews
         .filter((r) => r.userId != null)
@@ -39,11 +51,11 @@ export const getGlobalReviews = asyncHandler(async (_req, res) => {
           };
         });
 
-      const totalReviews = formattedReviews.length;
+      const totalReviews = aggStats[0]?.total ?? formattedReviews.length;
       const averageRating =
-        totalReviews > 0
-          ? Number((formattedReviews.reduce((acc, curr) => acc + curr.rating, 0) / totalReviews).toFixed(1))
-          : 5.0;
+        totalReviews > 0 && aggStats[0]?.avgRating !== undefined
+          ? Number(aggStats[0].avgRating.toFixed(1))
+          : 0;
 
       return {
         reviews: formattedReviews,
@@ -114,7 +126,7 @@ export const createOrUpdateReview = asyncHandler(async (req, res) => {
       comment: cleanComment,
       isFeatured: true,
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
   ).populate("userId", "name username avatar githubUrl");
 
   if (!savedReview) {

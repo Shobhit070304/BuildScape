@@ -22,24 +22,26 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
     x: number;
     y: number;
   } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (initialData) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setData(initialData);
-      return;
-    }
+    if (initialData) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setLoading(true);
+        setError(null);
+      }
+    });
 
     api
       .getUserActivity(username)
       .then((res) => {
         if (!cancelled) {
           setData(res);
+          setError(null);
         }
       })
       .catch((err) => {
@@ -54,17 +56,19 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
     return () => {
       cancelled = true;
     };
-  }, [username, initialData]);
+  }, [username, initialData, reloadNonce]);
+
+  const activeData = initialData ?? data;
 
   // Group 365 calendar days into 53 columns (weeks of 7 days)
   const { weeks, monthHeaders } = useMemo(() => {
-    if (!data?.calendar || data.calendar.length === 0) {
+    if (!activeData?.calendar || activeData.calendar.length === 0) {
       return { weeks: [], monthHeaders: [] };
     }
 
     // Days start from 364 days ago to today.
     // Ensure days align to Monday-Sunday (or Sunday-Saturday).
-    const days = [...data.calendar];
+    const days = [...activeData.calendar];
     
     // Group into columns of 7
     const resultWeeks: (UserActivityDay | null)[][] = [];
@@ -112,7 +116,7 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
     });
 
     return { weeks: resultWeeks, monthHeaders: headers };
-  }, [data]);
+  }, [activeData]);
 
   // Auto-scroll to the right (most recent activity) on mount
   useEffect(() => {
@@ -147,7 +151,7 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
     });
   };
 
-  if (loading) {
+  if (loading && !initialData) {
     return (
       <div className="rounded-2xl border border-white/8 bg-[#0A0A0E] p-6 text-center">
         <div className="flex items-center justify-center gap-2 text-xs font-mono text-neutral-400">
@@ -158,8 +162,21 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
     );
   }
 
-  if (error || !data) {
-    return null; // Gracefully degrade if no data
+  if (error || !activeData) {
+    return (
+      <div className="rounded-2xl border border-white/8 bg-[#0A0A0E] p-5 flex items-center justify-between gap-3">
+        <p className="text-xs font-mono text-neutral-400">
+          {error || "Activity graph is temporarily unavailable."}
+        </p>
+        <button
+          type="button"
+          onClick={() => setReloadNonce((n) => n + 1)}
+          className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 font-mono text-xs text-white hover:bg-white/[0.08] cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -170,10 +187,10 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
           <Calendar className="h-4 w-4 text-emerald-400" />
           <div>
             <h3 className="font-sans text-sm font-bold text-white tracking-tight">
-              Building Activity & Streaks
+              Building Activity &amp; Streaks
             </h3>
             <p className="text-[11px] font-mono text-neutral-400 mt-0.5">
-              {data.totalContributions} milestone{data.totalContributions === 1 ? "" : "s"} completed in the last year
+              {activeData.totalContributions} milestone{activeData.totalContributions === 1 ? "" : "s"} completed in the last year
             </p>
           </div>
         </div>
@@ -183,19 +200,19 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
           {/* Current Streak */}
           <div
             className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-mono font-medium border transition-colors ${
-              data.currentStreak > 0
+              activeData.currentStreak > 0
                 ? "border-emerald-500/30 bg-emerald-950/40 text-emerald-300 shadow-xs shadow-emerald-500/10"
                 : "border-white/10 bg-white/3 text-neutral-400"
             }`}
           >
             <Flame
               className={`h-3.5 w-3.5 ${
-                data.currentStreak > 0 ? "text-amber-400 fill-amber-400" : "text-neutral-500"
+                activeData.currentStreak > 0 ? "text-amber-400 fill-amber-400" : "text-neutral-500"
               }`}
             />
             <span>
-              <strong className="font-bold text-white">{data.currentStreak}</strong> day
-              {data.currentStreak === 1 ? "" : "s"} streak
+              <strong className="font-bold text-white">{activeData.currentStreak}</strong> day
+              {activeData.currentStreak === 1 ? "" : "s"} streak
             </span>
           </div>
 
@@ -203,7 +220,7 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
           <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/3 px-2.5 py-1 text-xs font-mono text-neutral-300">
             <Zap className="h-3.5 w-3.5 text-amber-400" />
             <span>
-              <strong className="font-bold text-white">{data.longestStreak}</strong> best record
+              <strong className="font-bold text-white">{activeData.longestStreak}</strong> best record
             </span>
           </div>
         </div>
@@ -212,13 +229,13 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
       {/* Grid Container with Horizontal Scroll */}
       <div className="relative overflow-x-auto pb-2 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-white/10" ref={scrollRef}>
         <div className="min-w-180 select-none">
-          {/* Month labels header */}
+          {/* Month labels header (each column = 12px cell + 4px gap = 16px) */}
           <div className="relative h-5 mb-1.5 ml-7 text-[10px] font-mono text-neutral-500">
             {monthHeaders.map((header, idx) => (
               <span
                 key={`${header.month}-${idx}`}
                 className="absolute"
-                style={{ left: `${header.colIndex * 14}px` }}
+                style={{ left: `${header.colIndex * 16}px` }}
               >
                 {header.month}
               </span>
@@ -245,9 +262,13 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
                       return <div key={dayIdx} className="h-3 w-3 rounded-xs opacity-0" />;
                     }
 
+                    const label = `${day.count} milestone${day.count === 1 ? "" : "s"} on ${formatDateDisplay(day.date)}`;
                     return (
                       <div
                         key={day.date}
+                        tabIndex={0}
+                        role="gridcell"
+                        aria-label={label}
                         onMouseEnter={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
                           setHoveredDay({
@@ -257,8 +278,18 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
                             y: rect.top - 8,
                           });
                         }}
+                        onFocus={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setHoveredDay({
+                            date: day.date,
+                            count: day.count,
+                            x: rect.left + rect.width / 2,
+                            y: rect.top - 8,
+                          });
+                        }}
+                        onBlur={() => setHoveredDay(null)}
                         onMouseLeave={() => setHoveredDay(null)}
-                        className={`h-3 w-3 rounded-xs transition-colors duration-150 cursor-pointer ${getCellColorClass(
+                        className={`h-3 w-3 rounded-xs transition-colors duration-150 cursor-pointer focus-visible:outline-1 focus-visible:outline-white ${getCellColorClass(
                           day.level
                         )}`}
                       />
@@ -275,7 +306,7 @@ export function ActivityHeatmap({ username, initialData }: ActivityHeatmapProps)
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/5 text-[11px] font-mono text-neutral-500">
         <div className="flex items-center gap-1.5">
           <Award className="h-3.5 w-3.5 text-neutral-400" />
-          <span>Real commit & task progression telemetry</span>
+          <span>Daily build &amp; task progression telemetry</span>
         </div>
 
         <div className="flex items-center gap-1.5">

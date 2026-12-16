@@ -13,6 +13,7 @@ const SECTIONS: Section[] = [
   { id: "how-it-works", name: "How It Works" },
   { id: "features", name: "Features" },
   { id: "comparison", name: "Comparison" },
+  { id: "reviews", name: "Reviews" },
   { id: "faq", name: "FAQ" },
 ];
 
@@ -20,10 +21,11 @@ export function ScrollSectionTracker() {
   const [activeSection, setActiveSection] = useState<string>("hero");
 
   useEffect(() => {
-    const handleScroll = () => {
-      // getBoundingClientRect() is reliable across scroll containers and CSS transforms.
-      const threshold = window.innerHeight * 0.35;
+    let rafId = 0;
 
+    const updateActive = () => {
+      rafId = 0;
+      const threshold = window.innerHeight * 0.35;
       for (let i = SECTIONS.length - 1; i >= 0; i--) {
         const el = document.getElementById(SECTIONS[i].id);
         if (el) {
@@ -36,9 +38,17 @@ export function ScrollSectionTracker() {
       }
     };
 
+    const handleScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(updateActive);
+    };
+
     window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener("scroll", handleScroll);
+    updateActive();
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const scrollTo = (id: string) => {

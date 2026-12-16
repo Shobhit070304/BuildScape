@@ -34,9 +34,6 @@ export const progressRepository = {
     return session ? query.session(session) : query;
   },
 
-  countEnrollments: (projectId: string | Types.ObjectId) =>
-    UserProjectEnrollment.countDocuments({ projectId: asObjectId(projectId) }),
-
   getEnrollmentCountsByProject: async (): Promise<Record<string, number>> => {
     const counts = await UserProjectEnrollment.aggregate([
       { $group: { _id: "$projectId", count: { $sum: 1 } } },
@@ -50,6 +47,8 @@ export const progressRepository = {
 
   listEnrollments: (userId: string) =>
     UserProjectEnrollment.find({ userId: asObjectId(userId) })
+      .sort({ updatedAt: -1, enrolledAt: -1 })
+      .limit(100)
       .populate("projectId", "-phases.content")
       .lean(),
 
@@ -63,7 +62,7 @@ export const progressRepository = {
       { userId: asObjectId(userId), projectId: asObjectId(projectId), phaseId },
       { userId: asObjectId(userId), projectId: asObjectId(projectId), phaseId, completedAt: new Date() },
       { upsert: true, returnDocument: "after", session }
-    ),
+    ).lean(),
 
   unmarkPhaseComplete: (
     userId: string,
@@ -74,7 +73,7 @@ export const progressRepository = {
     UserTaskProgress.findOneAndDelete(
       { userId: asObjectId(userId), projectId: asObjectId(projectId), phaseId },
       { session }
-    ),
+    ).lean(),
 
   setCurrentPhase: (
     userId: string,
@@ -118,6 +117,11 @@ export const progressRepository = {
     } else {
       await UserMilestoneTaskProgress.findOneAndDelete(filter, { session });
     }
+    await UserProjectEnrollment.updateOne(
+      { userId: asObjectId(userId), projectId: asObjectId(projectId) },
+      { $set: { updatedAt: new Date() } },
+      { session }
+    );
   },
 
   markAllPhaseTasksComplete: async (
@@ -165,12 +169,13 @@ export const progressRepository = {
     ]);
   },
 
-  deleteProjectData: async (projectId: string | Types.ObjectId, session: ClientSession) => {
+  deleteProjectData: async (projectId: string | Types.ObjectId, session?: ClientSession) => {
     const pid = asObjectId(projectId);
+    const opts = session ? { session } : {};
     await Promise.all([
-      UserProjectEnrollment.deleteMany({ projectId: pid }, { session }),
-      UserTaskProgress.deleteMany({ projectId: pid }, { session }),
-      UserMilestoneTaskProgress.deleteMany({ projectId: pid }, { session }),
+      UserProjectEnrollment.deleteMany({ projectId: pid }, opts),
+      UserTaskProgress.deleteMany({ projectId: pid }, opts),
+      UserMilestoneTaskProgress.deleteMany({ projectId: pid }, opts),
     ]);
   },
 

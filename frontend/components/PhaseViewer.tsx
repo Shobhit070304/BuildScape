@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import {
   Circle,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   RotateCcw,
   Trophy,
   FileText,
@@ -22,6 +23,7 @@ import {
   Check,
   MessageSquare,
   Download,
+  Lightbulb,
 } from "lucide-react";
 import type { Project, Phase } from "@/lib/projects";
 import type { ProgressController } from "@/hooks/useProgress";
@@ -30,6 +32,11 @@ import { AssistantDrawer } from "./AssistantDrawer";
 import { trackProductEvent } from "@/lib/analytics";
 import { MarkdownContent } from "./MarkdownContent";
 import { api, type CurriculumIssueCategory } from "@/lib/api";
+import {
+  extractPhaseDecisions,
+  extractReflectionQuestions,
+  downloadProjectNotesMarkdown,
+} from "@/lib/phaseUtils";
 
 function PhaseSidebarItem({
   phase,
@@ -216,8 +223,12 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteMessage, setNoteMessage] = useState("");
   const [noteMode, setNoteMode] = useState<"write" | "preview">("write");
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [decisionsOpen, setDecisionsOpen] = useState(false);
+  const [exportingAllNotes, setExportingAllNotes] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantInitialDraft, setAssistantInitialDraft] = useState<string | null>(null);
   const [issueCategory, setIssueCategory] = useState<CurriculumIssueCategory>("unclear");
   const [issueMessage, setIssueMessage] = useState("");
   const [issueSaving, setIssueSaving] = useState(false);
@@ -245,6 +256,18 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
   const completedCount = completed.length;
   const progressPct = totalPhases > 0 ? (completedCount / totalPhases) * 100 : 0;
   const allDone = completedCount === totalPhases;
+
+  const phaseDecisions = useMemo(
+    () => (activePhase ? extractPhaseDecisions(activePhase.content) : []),
+    [activePhase]
+  );
+  const reflectionQuestions = useMemo(
+    () => (activePhase ? extractReflectionQuestions(activePhase.content) : []),
+    [activePhase]
+  );
+  const currentActiveTaskId = activePhase?.tasks?.some((t) => t.id === activeTaskId)
+    ? activeTaskId
+    : (activePhase?.tasks?.[0]?.id ?? null);
 
   const [tourStep, setTourStep] = useState<number | null>(null);
   const sampleEventSent = useRef(false);
@@ -334,17 +357,107 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
     return () => { cancelled = true; };
   }, [notesOpen, user, enrolled, activePhase, project.slug]);
 
-  const goTo = (i: number) => {
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    const tasks = activePhase?.tasks;
+    if (!container || !tasks || tasks.length === 0) return;
+
+    const syncActiveTaskOnScroll = () => {
+      const containerTop = container.getBoundingClientRect().top;
+      let nextId = tasks[0].id;
+      for (const task of tasks) {
+        const el = document.getElementById(task.id);
+        if (el && el.getBoundingClientRect().top <= containerTop + 140) {
+          nextId = task.id;
+        }
+      }
+      setActiveTaskId(nextId);
+    };
+
+    container.addEventListener("scroll", syncActiveTaskOnScroll, { passive: true });
+    return () => container.removeEventListener("scroll", syncActiveTaskOnScroll);
+  }, [activePhase]);
+
+  const jumpToTask = (taskId: string) => {
+    setActiveTaskId(taskId);
+    const target = document.getElementById(taskId);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  const goTo = useCallback((i: number) => {
     if (i >= 0 && i < totalPhases) {
+      if (notesOpen && note !== savedNote) {
+        if (!window.confirm("You have unsaved changes in your note. Discard them?")) return;
+      }
       setActiveIndex(i);
       setMobileDrawerOpen(false);
       setNotesOpen(false);
+      setNoteMode("write");
       setIssueOpen(false);
+      setIssueMessage("");
+      setIssueCategory("unclear");
+      setDecisionsOpen(false);
+      setAssistantInitialDraft(null);
       if (hydrated && enrolled) setActivePhase(project.phases[i].id, i);
       setNoteMessage("");
       setIssueFeedback("");
     }
-  };
+  }, [totalPhases, notesOpen, note, savedNote, hydrated, enrolled, setActivePhase, project.phases]);
+
+  const handleCloseNotes = useCallback(() => {
+    if (note !== savedNote) {
+      if (!window.confirm("You have unsaved changes in your note. Discard them?")) return;
+    }
+    setNotesOpen(false);
+  }, [note, savedNote]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (notesOpen || issueOpen || assistantOpen) {
+        if (event.key === "n" && notesOpen) {
+          event.preventDefault();
+          handleCloseNotes();
+        }
+        return;
+      }
+
+      if (event.key === "[") {
+        event.preventDefault();
+        goTo(activeIndex - 1);
+      } else if (event.key === "]") {
+        event.preventDefault();
+        goTo(activeIndex + 1);
+      } else if (event.key === "n" && enrolled && !guestPreview && activePhase) {
+        event.preventDefault();
+        setNotesOpen(true);
+        setIssueOpen(false);
+        setAssistantOpen(false);
+      } else if (event.key === "a" && enrolled && !guestPreview && activePhase) {
+        event.preventDefault();
+        setAssistantInitialDraft(null);
+        setAssistantOpen(true);
+        setNotesOpen(false);
+        setIssueOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeIndex, goTo, handleCloseNotes, enrolled, guestPreview, activePhase, notesOpen, issueOpen, assistantOpen]);
 
   const handleToggleActivePhase = async () => {
     if (!activePhase) return;
@@ -384,13 +497,6 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
     } finally { setNoteSaving(false); }
   };
 
-  const handleCloseNotes = () => {
-    if (note !== savedNote) {
-      if (!window.confirm("You have unsaved changes in your note. Discard them?")) return;
-    }
-    setNotesOpen(false);
-  };
-
   const exportNoteMarkdown = () => {
     if (!activePhase || !note.trim()) return;
     const header = `# ${project.title} — ${activePhase.title}\n\n`;
@@ -403,6 +509,33 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const exportAllNotes = async () => {
+    setExportingAllNotes(true);
+    setNoteMessage("");
+    try {
+      const data = await api.exportProjectNotes(project.slug);
+      if (data.notes.length === 0) {
+        setNoteMessage("Save at least one note before exporting all project notes.");
+        return;
+      }
+      downloadProjectNotesMarkdown(data);
+      setNoteMessage(`Exported notes from ${data.notes.length} phase${data.notes.length === 1 ? "" : "s"}.`);
+    } catch (error) {
+      setNoteMessage(error instanceof Error ? error.message : "Could not export project notes");
+    } finally {
+      setExportingAllNotes(false);
+    }
+  };
+
+  const openAssistantWithQuestion = (question: string) => {
+    setAssistantInitialDraft(
+      `Let's check my understanding on this reflection question:\n> ${question}\n\nHere is my reasoning:\n`
+    );
+    setAssistantOpen(true);
+    setNotesOpen(false);
+    setIssueOpen(false);
   };
 
   const submitIssue = async (event: FormEvent<HTMLFormElement>) => {
@@ -418,6 +551,19 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
       setIssueFeedback(error instanceof Error ? error.message : "Could not submit report");
     } finally { setIssueSaving(false); }
   };
+
+  if (!activePhase) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-[#050507] p-6 text-center text-neutral-400">
+        <div className="space-y-3">
+          <p className="text-sm text-white font-semibold">No curriculum phases published for this project yet.</p>
+          <Link href="/projects" className="inline-block rounded-lg border border-white/15 px-3 py-1.5 text-xs text-neutral-200 hover:bg-white/10">
+            Browse Projects
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100dvh-2.75rem)] overflow-hidden bg-[#050507]">
@@ -506,10 +652,19 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                 {/* Notes Button */}
                 <button
                   type="button"
-                  onClick={() => { setNotesOpen((open) => !open); setIssueOpen(false); setAssistantOpen(false); }}
+                  onClick={() => {
+                    if (notesOpen) {
+                      handleCloseNotes();
+                    } else {
+                      setNotesOpen(true);
+                      setIssueOpen(false);
+                      setAssistantOpen(false);
+                    }
+                  }}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-neutral-300 hover:bg-white/[0.08] hover:text-white transition-all cursor-pointer"
                   aria-haspopup="dialog"
                   aria-expanded={notesOpen}
+                  title="Toggle Notes (n)"
                 >
                   <FileText className="h-3.5 w-3.5 text-amber-400" />
                   <span>Notes</span>
@@ -541,10 +696,11 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                 {/* AI Assistant Button */}
                 <button
                   type="button"
-                  onClick={() => { setAssistantOpen(true); setNotesOpen(false); setIssueOpen(false); }}
+                  onClick={() => { setAssistantInitialDraft(null); setAssistantOpen(true); setNotesOpen(false); setIssueOpen(false); }}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/20 bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.14] transition-all shadow-[0_0_15px_rgba(255,255,255,0.06)] cursor-pointer"
                   aria-haspopup="dialog"
                   aria-expanded={assistantOpen}
+                  title="Open AI Assistant (a)"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-white animate-pulse" />
                   <span>AI Assistant</span>
@@ -670,18 +826,21 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                       {phaseTasks.map((task) => {
                         const done = isTaskCompleted(activePhase.id, task.id);
                         return (
-                          <button
+                          <div
                             key={task.id}
-                            type="button"
-                            disabled={!enrolled}
-                            onClick={() => void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds)}
-                            className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border p-2 text-left transition-all ${
+                            className={`flex w-full items-start gap-2.5 rounded-lg border p-2 text-left transition-all ${
                               done
                                 ? "border-emerald-500/20 bg-emerald-950/10 text-neutral-400"
-                                : "border-white/[0.06] bg-[#050507] text-neutral-200 hover:border-white/20 hover:text-white"
+                                : "border-white/[0.06] bg-[#050507] text-neutral-200 hover:border-white/20"
                             }`}
                           >
-                            <div className="mt-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={!enrolled}
+                              onClick={() => void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds)}
+                              aria-label={done ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
+                              className="mt-0.5 shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                            >
                               <div
                                 className={`flex h-4 w-4 items-center justify-center rounded-full border transition-all ${
                                   done
@@ -691,17 +850,19 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                               >
                                 <Check className="h-2.5 w-2.5 stroke-[3]" />
                               </div>
-                            </div>
-                            <span
-                              className={`text-xs leading-snug ${
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => jumpToTask(task.id)}
+                              className={`flex-1 text-left text-xs leading-snug cursor-pointer hover:text-white ${
                                 done
                                   ? "line-through decoration-neutral-700 text-neutral-500"
                                   : "text-neutral-200"
                               }`}
                             >
                               {task.title}
-                            </span>
-                          </button>
+                            </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -709,7 +870,85 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                 );
               })()}
 
+              {phaseDecisions.length > 0 && (
+                <div className="mb-6 rounded-xl border border-white/10 bg-[#0A0A0E]">
+                  <button
+                    type="button"
+                    onClick={() => setDecisionsOpen((open) => !open)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer"
+                    aria-expanded={decisionsOpen}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Lightbulb className="h-4 w-4 shrink-0 text-amber-400" />
+                      <span className="font-mono text-xs font-semibold text-white">
+                        Architecture Decisions in This Phase
+                      </span>
+                      <span className="rounded border border-white/10 bg-[#050507] px-1.5 py-0.5 font-mono text-[10px] text-neutral-400">
+                        {phaseDecisions.length}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`h-4 w-4 text-neutral-400 transition-transform ${
+                        decisionsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {decisionsOpen && (
+                    <div className="space-y-3 border-t border-white/[0.08] px-4 py-3.5">
+                      {phaseDecisions.map((decision, idx) => (
+                        <div key={`${decision.title}-${idx}`} className="rounded-lg border border-white/[0.06] bg-[#050507] p-3">
+                          <div className="mb-1 text-xs font-semibold text-amber-300">
+                            {decision.title}
+                          </div>
+                          <p className="text-xs leading-relaxed text-neutral-300">
+                            {decision.body}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <MarkdownContent>{activePhase.content}</MarkdownContent>
+
+              {reflectionQuestions.length > 0 && (
+                <section className="mt-8 rounded-xl border border-white/10 bg-[#0A0A0E] p-4 sm:p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+                    <div>
+                      <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-white">
+                        Check Your Understanding
+                      </h3>
+                      <p className="mt-0.5 text-xs text-neutral-400">
+                        Talk through these engineering tradeoffs before moving to the next phase.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    {reflectionQuestions.map((question, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#050507] px-3.5 py-3"
+                      >
+                        <p className="text-xs sm:text-sm leading-relaxed text-neutral-200">
+                          <span className="mr-2 font-mono text-xs text-neutral-500">{idx + 1}.</span>
+                          {question}
+                        </p>
+                        {enrolled && !guestPreview && (
+                          <button
+                            type="button"
+                            onClick={() => openAssistantWithQuestion(question)}
+                            className="inline-flex shrink-0 items-center gap-1.5 self-start sm:self-center rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-medium text-neutral-200 hover:border-white/30 hover:bg-white/[0.1] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            <span>Discuss with AI Tutor</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
 
             {/* Right-Side Tasks Quick Navigation Rail (Sticky on desktop, compact & small) */}
@@ -735,19 +974,23 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                       </span>
                     </div>
                     <p className="text-[11px] text-neutral-400 mb-2 leading-relaxed">
-                      Milestones for this phase:
+                      Click a task to jump to it, or check it off:
                     </p>
                     <nav className="space-y-1 max-h-[calc(100vh-16rem)] overflow-y-auto pr-1">
                       {phaseTasks.map((task, ti) => {
                         const done = isTaskCompleted(activePhase.id, task.id);
+                        const isFocused = currentActiveTaskId === task.id;
                         return (
                           <div
                             key={task.id}
-                            className="group/item flex items-start gap-2 rounded-lg p-1.5 transition-colors hover:bg-white/[0.04]"
+                            className={`group/item flex items-start gap-2 rounded-lg p-1.5 transition-colors ${
+                              isFocused ? "bg-white/[0.08]" : "hover:bg-white/[0.04]"
+                            }`}
                           >
                             <button
                               type="button"
                               disabled={!enrolled}
+                              aria-label={done ? `Mark "${task.title}" incomplete` : `Mark "${task.title}" complete`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds);
@@ -763,9 +1006,8 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                void toggleTrackedTask(activePhase.id, task.id, activePhaseTaskIds);
-                              }}
+                              onClick={() => jumpToTask(task.id)}
+                              title="Jump to task in guide"
                               className="w-full text-left flex items-start gap-2 text-neutral-400 hover:text-white group/name cursor-pointer min-w-0"
                             >
                               <span className="shrink-0 font-mono text-[10px] font-bold text-neutral-500 group-hover/name:text-neutral-300">
@@ -848,13 +1090,23 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
                       <span className="text-[10px] font-medium text-amber-400">● Unsaved draft</span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void exportAllNotes()}
+                      disabled={exportingAllNotes}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-neutral-300 hover:bg-white/[0.06] hover:text-white disabled:opacity-40 cursor-pointer"
+                      title="Download saved notes across all phases as Markdown"
+                    >
+                      <Download className="h-3 w-3" />
+                      {exportingAllNotes ? "Exporting…" : "Export All (.md)"}
+                    </button>
                     {note.trim() && (
                       <button
                         type="button"
                         onClick={exportNoteMarkdown}
                         className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-neutral-300 hover:bg-white/[0.06] hover:text-white cursor-pointer"
-                        title="Download as Markdown"
+                        title="Download this phase note as Markdown"
                       >
                         <Download className="h-3 w-3" />
                         Export .md
@@ -934,6 +1186,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
           <button
             onClick={() => goTo(activeIndex - 1)}
             disabled={activeIndex === 0}
+            title="Previous phase ([)"
             className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all shadow-xs ${
               activeIndex === 0
                 ? "cursor-not-allowed border-white/[0.04] bg-white/[0.01] text-neutral-600 opacity-40"
@@ -942,6 +1195,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
           >
             <ChevronLeft className="h-3.5 w-3.5 stroke-[2.5]" />
             <span>Prev</span>
+            <kbd className="hidden sm:inline rounded border border-white/15 bg-white/[0.05] px-1 py-0.2 font-mono text-[10px] opacity-70">[</kbd>
           </button>
 
           {/* Dot indicators */}
@@ -965,6 +1219,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
           <button
             onClick={() => goTo(activeIndex + 1)}
             disabled={activeIndex === totalPhases - 1}
+            title="Next phase (])"
             className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all shadow-xs ${
               activeIndex === totalPhases - 1
                 ? "cursor-not-allowed border-white/[0.04] bg-white/[0.01] text-neutral-600 opacity-40"
@@ -972,6 +1227,7 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
             }`}
           >
             <span>Next</span>
+            <kbd className="hidden sm:inline rounded border border-white/15 bg-white/[0.05] px-1 py-0.2 font-mono text-[10px] opacity-70">]</kbd>
             <ChevronRight className="h-3.5 w-3.5 stroke-[2.5]" />
           </button>
         </div>
@@ -979,11 +1235,12 @@ export function PhaseViewer({ project, initialPhaseId, progress }: PhaseViewerPr
 
       {assistantOpen && activePhase && !guestPreview && (
         <AssistantDrawer
-          key={activePhase.id}
+          key={`${activePhase.id}-${assistantInitialDraft ?? "default"}`}
           project={project}
           phase={activePhase}
           tasks={activePhase.tasks ?? []}
-          onClose={() => setAssistantOpen(false)}
+          initialDraft={assistantInitialDraft}
+          onClose={() => { setAssistantOpen(false); setAssistantInitialDraft(null); }}
         />
       )}
 

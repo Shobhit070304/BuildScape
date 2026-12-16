@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { GitHubSignInButton } from "@/components/GitHubSignInButton";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { useAuth } from "@/context/AuthContext";
 import { api, type UserSessionItem } from "@/lib/api";
 
@@ -24,13 +25,14 @@ interface AccountSecurityModalProps {
 
 export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalProps) {
   const router = useRouter();
-  const { user, logout, logoutAll, deleteAccount, updateProfile } = useAuth();
+  const { user, logout, logoutAll, deleteAccount, updateProfile, linkGoogle, unlinkProvider } = useAuth();
 
   const [sessions, setSessions] = useState<UserSessionItem[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
   const [savingEmailPref, setSavingEmailPref] = useState(false);
+  const [updatingProvider, setUpdatingProvider] = useState<"google" | "github" | null>(null);
   const [exporting, setExporting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteText, setDeleteText] = useState("");
@@ -38,9 +40,26 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const userId = user?.id;
+
+  const handleClose = () => {
+    if (deleting || revokingAll) return;
+    setError(null);
+    setNotice(null);
+    setShowDeleteConfirm(false);
+    setDeleteText("");
+    onClose();
+  };
+
   useEffect(() => {
-    if (!isOpen || !user) return;
+    if (!isOpen || !userId) return;
     let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setLoadingSessions(true);
+        setError(null);
+      }
+    });
 
     api
       .getSessions()
@@ -60,7 +79,22 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
     return () => {
       cancelled = true;
     };
-  }, [isOpen, user]);
+  }, [isOpen, userId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deleting && !revokingAll) {
+        setError(null);
+        setNotice(null);
+        setShowDeleteConfirm(false);
+        setDeleteText("");
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, deleting, revokingAll, onClose]);
 
   if (!isOpen || !user) return null;
 
@@ -131,6 +165,36 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
     }
   };
 
+  const handleLinkGoogle = async (credential?: string) => {
+    if (!credential || updatingProvider) return;
+    setUpdatingProvider("google");
+    setError(null);
+    setNotice(null);
+    try {
+      await linkGoogle(credential);
+      setNotice("Google account connected.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not link Google account.");
+    } finally {
+      setUpdatingProvider(null);
+    }
+  };
+
+  const handleUnlinkProvider = async (provider: "google" | "github") => {
+    if (updatingProvider) return;
+    setUpdatingProvider(provider);
+    setError(null);
+    setNotice(null);
+    try {
+      await unlinkProvider(provider);
+      setNotice(`${provider === "google" ? "Google" : "GitHub"} disconnected.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update sign-in method.");
+    } finally {
+      setUpdatingProvider(null);
+    }
+  };
+
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (deleteText !== "DELETE") {
@@ -151,20 +215,24 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="security-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !deleting && !revokingAll) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#0A0A0E] p-6 shadow-2xl max-h-[88vh] overflow-y-auto space-y-6">
         <div className="flex items-center justify-between pb-3 border-b border-white/8">
           <div className="flex items-center gap-2.5">
             <Shield className="h-4 w-4 text-emerald-400" />
-            <h3 className="font-sans text-base font-bold text-white">Security &amp; Account</h3>
+            <h3 id="security-modal-title" className="font-sans text-base font-bold text-white">Security &amp; Account</h3>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
+            aria-label="Close security and account modal"
             disabled={deleting || revokingAll}
             className="text-neutral-400 hover:text-white cursor-pointer disabled:opacity-40"
           >
@@ -192,25 +260,56 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
             Connected Sign-In Methods
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex items-center justify-between rounded-xl border border-white/8 bg-[#07070A] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center justify-between rounded-xl border border-white/8 bg-[#07070A] px-3.5 py-2.5 text-xs gap-2">
               <span className="text-neutral-200 font-medium">Google</span>
-              <span
-                className={`rounded px-2 py-0.5 font-mono text-[10px] ${
-                  hasGoogle
-                    ? "border border-emerald-500/30 bg-emerald-950/40 text-emerald-300"
-                    : "border border-white/10 bg-white/4 text-neutral-500"
-                }`}
-              >
-                {hasGoogle ? "Connected" : "Not linked"}
-              </span>
+              {hasGoogle ? (
+                <div className="flex items-center gap-2">
+                  <span className="rounded border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                    Connected
+                  </span>
+                  {hasGithub && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUnlinkProvider("google")}
+                      disabled={updatingProvider !== null}
+                      className="font-mono text-[10px] text-neutral-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                    >
+                      Disconnect
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-md bg-white px-0.5 py-0.2 overflow-hidden">
+                  <GoogleSignInButton
+                    onSuccess={(res) => {
+                      if (res.credential) void handleLinkGoogle(res.credential);
+                    }}
+                    onError={() => setError("Google verification was cancelled.")}
+                    size="medium"
+                    text="signin_with"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between rounded-xl border border-white/8 bg-[#07070A] px-3.5 py-2.5 text-xs gap-2">
               <span className="text-neutral-200 font-medium">GitHub</span>
               {hasGithub ? (
-                <span className="rounded border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                  Connected
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="rounded border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                    Connected
+                  </span>
+                  {hasGoogle && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUnlinkProvider("github")}
+                      disabled={updatingProvider !== null}
+                      className="font-mono text-[10px] text-neutral-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                    >
+                      Disconnect
+                    </button>
+                  )}
+                </div>
               ) : (
                 <GitHubSignInButton
                   nextPath="/profile"
@@ -309,6 +408,7 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
             <button
               type="button"
               role="switch"
+              aria-label="Toggle email notifications"
               aria-checked={user.emailNotifications !== false}
               onClick={() => void handleToggleEmailNotifications()}
               disabled={savingEmailPref}
@@ -374,11 +474,12 @@ export function AccountSecurityModal({ isOpen, onClose }: AccountSecurityModalPr
 
             {showDeleteConfirm && (
               <form onSubmit={handleDeleteAccount} className="space-y-2.5 border-t border-rose-500/20 pt-3">
-                <label className="block text-[11px] text-rose-200">
+                <label htmlFor="delete-account-confirm" className="block text-[11px] text-rose-200">
                   Type <code className="rounded bg-black/50 px-1.5 py-0.5 font-mono font-bold text-white">DELETE</code> to confirm permanent deletion:
                 </label>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
+                    id="delete-account-confirm"
                     type="text"
                     value={deleteText}
                     onChange={(e) => setDeleteText(e.target.value)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -80,13 +80,37 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
     }
   }, [hasInitial, loadProjects]);
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
-    if (user) {
-      api
-        .getEnrolledProjects()
-        .then((res) => setEnrollments(res.enrollments || []))
-        .catch(() => setEnrollments([]));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      queueMicrotask(() => setEnrollments([]));
+      return;
     }
+    let cancelled = false;
+    api
+      .getEnrolledProjects()
+      .then((res) => {
+        if (!cancelled) setEnrollments(res.enrollments || []);
+      })
+      .catch(() => {
+        if (!cancelled) setEnrollments([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
   // Combine core tracks with any unique tracks in project database
@@ -95,23 +119,47 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
     return Array.from(new Set([...CORE_TRACKS, ...fromProjects])).filter(Boolean);
   }, [projects]);
 
-  // Working on projects: only real user enrollments (no fake fallbacks)
-  const workingOnList = useMemo(() => {
-    if (enrollments.length > 0) {
-      return enrollments.slice(0, 2).map((item) => ({
+  // Working on projects: prioritize active incomplete builds, then fallback to recent
+  const { primaryResume, secondaryWorkingList, hasActiveBuilds } = useMemo(() => {
+    if (enrollments.length === 0) {
+      return { primaryResume: null, secondaryWorkingList: [], hasActiveBuilds: false };
+    }
+
+    const toCard = (item: EnrolledProjectItem) => {
+      const totalPhases = item.totalPhases || 1;
+      const pct = Math.min(100, Math.round((item.completedCount / totalPhases) * 100));
+      const lastDate = item.updatedAt ?? item.enrolledAt;
+      return {
         slug: item.project.slug,
         title: item.project.title,
         track: item.project.track,
         difficulty: item.project.difficulty,
-        startedText: item.enrolledAt
-          ? new Date(item.enrolledAt).toLocaleDateString(undefined, {
+        currentPhaseNumber: Math.min(item.currentPhaseIndex + 1, totalPhases),
+        currentPhaseTitle: item.currentPhaseTitle,
+        completedCount: item.completedCount,
+        totalPhases,
+        pct,
+        isComplete: Boolean(item.completedAt) || item.completedCount >= totalPhases,
+        startedText: lastDate
+          ? new Date(lastDate).toLocaleDateString(undefined, {
               month: "short",
-              year: "numeric",
+              day: "numeric",
             })
           : "recently",
-      }));
-    }
-    return [];
+      };
+    };
+
+    const incomplete = enrollments.filter(
+      (item) => !item.completedAt && item.completedCount < (item.totalPhases || 1)
+    );
+    const source = incomplete.length > 0 ? incomplete : enrollments;
+    const mapped = source.slice(0, 3).map(toCard);
+
+    return {
+      primaryResume: mapped[0] ?? null,
+      secondaryWorkingList: mapped.slice(1),
+      hasActiveBuilds: incomplete.length > 0,
+    };
   }, [enrollments]);
 
   const filtered = useMemo(() => {
@@ -167,24 +215,71 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
 
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 xl:pl-24 pt-12 sm:pt-16 lg:pt-20 relative">
           {/* ───────────────── 1. NOW WORKING ON SECTION (TOP) ───────────────── */}
-          {workingOnList.length > 0 && (
+          {primaryResume && (
             <section className="mb-8">
               <div className="flex items-center justify-between mb-3.5">
                 <div>
                   <span className="text-[10px] sm:text-[11px] font-mono font-semibold uppercase tracking-widest text-indigo-400">
-                    NOW WORKING ON
+                    {hasActiveBuilds ? "WHERE YOU LEFT OFF" : "RECENTLY COMPLETED"}
                   </span>
                   <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-0.5">
-                    Pick up where you left off.
+                    {hasActiveBuilds ? "Pick up where you left off." : "Revisit your recent builds."}
                   </h2>
                 </div>
                 <span className="font-mono text-xs text-neutral-400">
-                  {workingOnList.length} active
+                  {secondaryWorkingList.length + 1} active
                 </span>
               </div>
 
               <div className="space-y-2.5">
-                {workingOnList.map((item) => (
+                <Link
+                  href={`/projects/${primaryResume.slug}/workspace`}
+                  className="group block rounded-2xl border border-indigo-500/25 bg-[#0A0A0E] p-4 sm:p-5 transition-all hover:border-indigo-400/50 hover:bg-surface-card shadow-sm"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-surface-card text-white shadow-sm">
+                        <TechIcon name={primaryResume.track} className="h-5 w-5 shrink-0" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-sans font-bold text-base text-white group-hover:text-neutral-100 truncate">
+                            {primaryResume.title}
+                          </h3>
+                          <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-neutral-300">
+                            {primaryResume.difficulty}
+                          </span>
+                        </div>
+                        <p className="font-mono text-xs text-indigo-300 mt-1 truncate">
+                          Phase {primaryResume.currentPhaseNumber} of {primaryResume.totalPhases}
+                          {primaryResume.currentPhaseTitle ? `: ${primaryResume.currentPhaseTitle}` : ""}
+                        </p>
+                        <div className="mt-2.5 flex items-center gap-3">
+                          <div className="h-1.5 w-36 sm:w-48 overflow-hidden rounded-full bg-white/[0.07]">
+                            <div
+                              className="h-full rounded-full bg-indigo-400 transition-all"
+                              style={{ width: `${primaryResume.pct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[11px] text-neutral-400">
+                            {primaryResume.completedCount}/{primaryResume.totalPhases} phases ({primaryResume.pct}%)
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="inline-flex shrink-0 items-center gap-2 self-start sm:self-center rounded-xl bg-white px-4 py-2 text-xs font-bold text-black transition-all group-hover:bg-neutral-200">
+                      <span>
+                        {primaryResume.isComplete
+                          ? "Review Build"
+                          : `Continue Phase ${primaryResume.currentPhaseNumber}`}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </div>
+                  </div>
+                </Link>
+
+                {secondaryWorkingList.map((item) => (
                   <Link
                     key={item.slug}
                     href={`/projects/${item.slug}/workspace`}
@@ -199,7 +294,8 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
                           {item.title}
                         </h3>
                         <p className="font-mono text-[11px] text-neutral-400 mt-0.5 truncate">
-                          {item.track} · {item.difficulty} · started {item.startedText}
+                          {item.track} · Phase {item.currentPhaseNumber}/{item.totalPhases}
+                          {item.currentPhaseTitle ? ` (${item.currentPhaseTitle})` : ""} · {item.pct}%
                         </p>
                       </div>
                     </div>
@@ -221,6 +317,7 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
               <div className="flex flex-wrap items-center gap-1.5 flex-1">
                 <button
                   type="button"
+                  aria-pressed={selectedTrack === null && !showSavedOnly}
                   onClick={() => {
                     setSelectedTrack(null);
                   }}
@@ -239,6 +336,7 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
                     <button
                       type="button"
                       key={track}
+                      aria-pressed={isSelected}
                       onClick={() => {
                         setSelectedTrack(isSelected ? null : track);
                       }}
@@ -264,6 +362,7 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
               <div className="flex flex-wrap items-center gap-1.5 flex-1">
                 <button
                   type="button"
+                  aria-pressed={selectedLevel === null}
                   onClick={() => setSelectedLevel(null)}
                   className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-all ${
                     selectedLevel === null
@@ -279,6 +378,7 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
                     <button
                       type="button"
                       key={lvl}
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedLevel(isSelected ? null : lvl)}
                       className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-all ${
                         isSelected
@@ -308,6 +408,7 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
                 {/* Repositioned Saved Queue Toggle */}
                 <button
                   type="button"
+                  aria-pressed={showSavedOnly}
                   onClick={() => setShowSavedOnly(!showSavedOnly)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-all border ${
                     showSavedOnly
@@ -340,16 +441,28 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
               <div className="relative w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
                 <input
+                  ref={searchInputRef}
                   type="text"
                   aria-label="Search projects"
                   placeholder="Search anything..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0A0A0E] py-1.5 pl-8 pr-14 text-xs text-white placeholder-neutral-500 outline-none transition-colors focus:border-white/30 font-mono shadow-xs"
+                  className="w-full rounded-xl border border-white/10 bg-[#0A0A0E] py-1.5 pl-8 pr-16 text-xs text-white placeholder-neutral-500 outline-none transition-colors focus:border-white/30 font-mono shadow-xs"
                 />
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-white/10 px-1 py-0.2 text-[9px] font-mono text-neutral-400">
-                  Ctrl K
-                </span>
+                {search ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search query"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : (
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-white/10 px-1 py-0.2 text-[9px] font-mono text-neutral-400">
+                    Ctrl K
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -392,6 +505,7 @@ export function ProjectsLibraryView({ initialProjects = [] }: ProjectsLibraryVie
                   setSelectedTrack(null);
                   setSelectedLevel(null);
                   setSearch("");
+                  setShowSavedOnly(false);
                 }}
                 className="btn-secondary text-xs"
               >

@@ -1,13 +1,13 @@
 # BuildScape — Guided Software Project Builder
 
-BuildScape is a learning workspace with seven full project guides. Learners build in their own editor and use BuildScape to follow phases, keep a task checklist, save progress, and ask for help with the current task. Checklist progress is self-reported: BuildScape does not run or inspect a learner's code. A small Node.js sample guide is available at `/try` without an account.
+BuildScape is a learning workspace with eleven full project guides across Beginner, Intermediate, and Advanced levels. Learners build in their own editor and use BuildScape to follow phases, keep a task checklist, save progress, and ask for help with the current task. Checklist progress is self-reported: BuildScape does not run or inspect a learner's code. A small Node.js sample guide is available at `/try` without an account.
 
 ---
 
 ## 🌟 Core Feature Suite
 
 ### 1. 🎯 Track-Based Guided Engineering (`/tracks/[track]`)
-* Seven full project guides across **Go**, **TypeScript/React**, **Python/FastAPI**, **Spring Boot**, and **Rust**.
+* Eleven full project guides across **Go**, **TypeScript/React**, **Python/FastAPI**, **Spring Boot**, and **Rust**.
 * Consistent 3-tier difficulty levels: **Beginner**, **Intermediate**, and **Advanced**.
 * Full-height smooth hover sidebar slider rail for instant track switching.
 * Clear visual progress tracking across enrolled milestones.
@@ -68,7 +68,7 @@ Buildscape/
     │   ├── models/               # Mongoose schemas (User, Project, Review, Enrollment)
     │   ├── services/             # Core business logic, auth & Redis caching
     │   └── scripts/              # Seed scripts & data migrations
-    └── data/                     # Seven project markdown blueprints (README_1.md - README_7.md)
+    └── data/                     # Eleven project markdown blueprints (README_1.md - README_11.md)
 ```
 
 ---

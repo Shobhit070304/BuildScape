@@ -11,24 +11,52 @@ import { ReviewModal } from "@/components/ReviewModal";
 
 interface ReviewsSectionProps {
   initialReviews?: GlobalReviewItem[];
+  initialStats?: { averageRating: number; totalReviews: number };
 }
 
-export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
+export function ReviewsSection({ initialReviews, initialStats }: ReviewsSectionProps = {}) {
   const router = useRouter();
   const { user } = useAuth();
   const hasInitial = initialReviews !== undefined;
   const [reviews, setReviews] = useState<GlobalReviewItem[]>(initialReviews ?? []);
+  const [stats, setStats] = useState<{ averageRating: number; totalReviews: number }>(() => {
+    if (initialStats) return initialStats;
+    const total = initialReviews?.length ?? 0;
+    const avg = total > 0
+      ? Number(((initialReviews ?? []).reduce((sum, r) => sum + r.rating, 0) / total).toFixed(1))
+      : 0;
+    return { averageRating: avg, totalReviews: total };
+  });
   const [loading, setLoading] = useState(!hasInitial);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
+  const syncFromServer = async () => {
+    try {
+      const res = await api.getGlobalReviews();
+      setReviews(res.reviews || []);
+      setStats({
+        averageRating: res.stats?.totalReviews ? res.stats.averageRating : 0,
+        totalReviews: res.stats?.totalReviews ?? (res.reviews?.length ?? 0),
+      });
+    } catch {
+      // Keep current list on transient error
+    }
+  };
+
   useEffect(() => {
-    if (hasInitial && initialReviews.length > 0) return;
+    if (hasInitial) return;
     let cancelled = false;
     api
       .getGlobalReviews()
       .then((res) => {
         if (!cancelled) {
-          setReviews(res.reviews || []);
+          const list = res.reviews || [];
+          const total = res.stats?.totalReviews ?? list.length;
+          setReviews(list);
+          setStats({
+            averageRating: total > 0 ? (res.stats?.averageRating ?? 0) : 0,
+            totalReviews: total,
+          });
         }
       })
       .catch(() => {
@@ -41,7 +69,7 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
     return () => {
       cancelled = true;
     };
-  }, [hasInitial, initialReviews]);
+  }, [hasInitial]);
 
   const handleReviewUpdated = (newReview: GlobalReviewItem) => {
     setReviews((prev) => {
@@ -53,6 +81,7 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
       }
       return [newReview, ...prev];
     });
+    void syncFromServer();
   };
 
   const handleReviewDeleted = () => {
@@ -60,10 +89,11 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
     setReviews((prev) =>
       prev.filter((r) => r.user.id !== user.id && (!user.username || r.user.username !== user.username))
     );
+    void syncFromServer();
   };
 
   return (
-    <section className="relative py-20 sm:py-28 overflow-hidden">
+    <section id="reviews" className="relative py-20 sm:py-28 overflow-hidden scroll-mt-24">
       {/* Soft atmospheric gradient glow behind reviews */}
       <div
         className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-125 w-full max-w-5xl rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.06)_0%,rgba(168,85,247,0.03)_40%,transparent_70%)]"
@@ -72,7 +102,7 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
 
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Minimal Sleek Header */}
-        <div className="flex items-center justify-between pb-8 mb-8 border-b border-white/6">
+        <div className="flex flex-wrap items-end justify-between gap-4 pb-8 mb-8 border-b border-white/6">
           <div>
             <span className="font-mono text-[11px] font-semibold tracking-widest text-neutral-400 uppercase">
               REVIEWS
@@ -80,6 +110,22 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
             <h2 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-white mt-1">
               What builders say
             </h2>
+            <div className="mt-2 flex items-center gap-2 font-mono text-xs text-neutral-400">
+              {stats.totalReviews > 0 ? (
+                <>
+                  <span className="inline-flex items-center gap-1 text-white font-semibold">
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                    <span>{stats.averageRating.toFixed(1)}</span>
+                  </span>
+                  <span className="text-neutral-600">·</span>
+                  <span>
+                    {stats.totalReviews} {stats.totalReviews === 1 ? "review" : "reviews"}
+                  </span>
+                </>
+              ) : (
+                <span>0 reviews</span>
+              )}
+            </div>
           </div>
 
           <div>
@@ -93,7 +139,7 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
               </button>
             ) : (
               <Link
-                href="/profile"
+                href="/login?next=/#reviews"
                 className="font-mono text-xs text-neutral-300 hover:text-white transition-colors"
               >
                 Sign in to review →
@@ -112,7 +158,7 @@ export function ReviewsSection({ initialReviews }: ReviewsSectionProps = {}) {
             <p className="text-xs font-mono text-neutral-500">No reviews yet.</p>
             <button
               type="button"
-              onClick={() => (user ? setIsModalOpen(true) : router.push("/profile"))}
+              onClick={() => (user ? setIsModalOpen(true) : router.push("/login?next=/#reviews"))}
               className="mt-3 text-xs font-mono text-indigo-400 hover:underline cursor-pointer"
             >
               Be the first to share your experience

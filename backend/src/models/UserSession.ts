@@ -16,7 +16,7 @@ export interface IUserSession {
 
 const UserSessionSchema = new Schema<IUserSession>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     sessionId: { type: String, required: true, unique: true },
     provider: { type: String, enum: ["google", "github"], required: true },
     userAgent: { type: String, default: "", maxlength: 300 },

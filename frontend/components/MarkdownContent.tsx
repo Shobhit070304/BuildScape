@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, isValidElement, memo, useState } from "react";
+import { Children, isValidElement, memo, useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
@@ -26,17 +26,21 @@ function getText(node: ReactNode): string {
 
 function CopyablePre({ children, className, ...props }: ComponentProps<"pre">) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const code = getText(children);
 
-  // Check if this pre block is a mermaid diagram
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  // Only treat explicitly tagged ```mermaid code fences as Mermaid diagrams
   const isMermaid =
     (typeof className === "string" && className.includes("language-mermaid")) ||
     (isValidElement<{ className?: string }>(children) &&
       typeof children.props.className === "string" &&
-      children.props.className.includes("language-mermaid")) ||
-    /^\s*(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram-v2|stateDiagram|erDiagram|journey|gantt|pie|gitGraph)\b/m.test(
-      code.trim()
-    );
+      children.props.className.includes("language-mermaid"));
 
   if (isMermaid) {
     return <MermaidDiagram chart={code} />;
@@ -56,7 +60,8 @@ function CopyablePre({ children, className, ...props }: ComponentProps<"pre">) {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
     }
@@ -98,9 +103,29 @@ function CopyablePre({ children, className, ...props }: ComponentProps<"pre">) {
 
 const components: Components = {
   pre: CopyablePre,
+  h3({ children, ...props }) {
+    const text = getText(children);
+    const taskMatch = text.match(/^Task\s+(\d+)\.(\d+)\s*:/i);
+    const id = taskMatch ? `task-${taskMatch[1]}-${taskMatch[2]}` : undefined;
+    return (
+      <h3 id={id} className={id ? "scroll-mt-6" : undefined} {...props}>
+        {children}
+      </h3>
+    );
+  },
+  h4({ children, ...props }) {
+    const text = getText(children);
+    const taskMatch = text.match(/^Task\s+(\d+)\.(\d+)\s*:/i);
+    const id = taskMatch ? `task-${taskMatch[1]}-${taskMatch[2]}` : undefined;
+    return (
+      <h4 id={id} className={id ? "scroll-mt-6" : undefined} {...props}>
+        {children}
+      </h4>
+    );
+  },
   table({ children, ...props }) {
     return (
-      <div className="my-5 w-full overflow-x-auto rounded-xl border border-[#334155] bg-[#141D2E]/60 shadow-sm">
+      <div className="my-5 w-full overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0A0A0E] shadow-sm">
         <table {...props}>{children}</table>
       </div>
     );
@@ -111,7 +136,7 @@ const components: Components = {
       <img
         {...props}
         alt={alt || ""}
-        className="my-4 h-auto max-w-full rounded-xl border border-[#334155]"
+        className="my-4 h-auto max-w-full rounded-xl border border-white/10"
         loading="lazy"
       />
     );

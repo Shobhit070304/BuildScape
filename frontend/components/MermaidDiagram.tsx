@@ -134,7 +134,7 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
               fontFamily: "ui-sans-serif, system-ui, sans-serif",
               fontSize: "14px",
             },
-            securityLevel: "loose",
+            securityLevel: "strict",
           });
           mermaidInitialized = true;
         }
@@ -235,18 +235,30 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
     setPan({ ...panRef.current });
   }, []);
 
-  // Wheel Zoom Handler
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    e.preventDefault();
-    const zoomFactor = e.deltaY < 0 ? 1.15 : 0.87;
-    const next = Math.min(Math.max(Number((zoomRef.current * zoomFactor).toFixed(2)), 0.25), 4.0);
-    zoomRef.current = next;
-    applyTransformImmediate();
-    setZoom(next);
-  }, [applyTransformImmediate]);
+  // Attach non-passive wheel zoom listener when expanded
+  useEffect(() => {
+    if (!isExpanded) return;
+    const viewportEl = viewportRef.current;
+    if (!viewportEl) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.15 : 0.87;
+      const next = Math.min(Math.max(Number((zoomRef.current * zoomFactor).toFixed(2)), 0.25), 4.0);
+      zoomRef.current = next;
+      applyTransformImmediate();
+      setZoom(next);
+    };
+
+    viewportEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => viewportEl.removeEventListener("wheel", onWheel);
+  }, [isExpanded, applyTransformImmediate]);
 
   // Reset Zoom & Pan
   const handleResetView = () => {
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    applyTransformImmediate();
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
@@ -286,8 +298,16 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
       const svgEl = doc.querySelector("svg");
       if (!svgEl) return;
 
-      const bboxWidth = parseFloat(svgEl.getAttribute("width") || "1200") || 1200;
-      const bboxHeight = parseFloat(svgEl.getAttribute("height") || "800") || 800;
+      const viewBox = svgEl.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+      const rawW = svgEl.getAttribute("width") ?? "";
+      const rawH = svgEl.getAttribute("height") ?? "";
+      const attrW = rawW.includes("%") ? NaN : parseFloat(rawW);
+      const attrH = rawH.includes("%") ? NaN : parseFloat(rawH);
+      const bboxWidth = Number.isFinite(attrW) && attrW > 0 ? attrW : (viewBox && viewBox.length === 4 && viewBox[2] > 0 ? viewBox[2] : 1200);
+      const bboxHeight = Number.isFinite(attrH) && attrH > 0 ? attrH : (viewBox && viewBox.length === 4 && viewBox[3] > 0 ? viewBox[3] : 800);
+
+      svgEl.setAttribute("width", String(bboxWidth));
+      svgEl.setAttribute("height", String(bboxHeight));
 
       const scale = 2; // Crisp retina output
       const canvas = document.createElement("canvas");
@@ -315,6 +335,10 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
+      };
+
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
       };
 
       img.src = url;
@@ -453,7 +477,12 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
 
       {/* ────────────────── FULLSCREEN INTERACTIVE LIGHTBOX MODAL ────────────────── */}
       {isExpanded && svgHtml && (
-        <div className="fixed inset-0 z-100 flex flex-col bg-bg/95 backdrop-blur-xl animate-in fade-in duration-200 select-none overflow-hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Architecture Blueprint"
+          className="fixed inset-0 z-100 flex flex-col bg-bg/95 backdrop-blur-xl animate-in fade-in duration-200 select-none overflow-hidden"
+        >
           {/* Top Control Bar */}
           <div className="flex items-center justify-between border-b border-white/8 bg-[#07070A]/80 px-4 sm:px-6 py-3.5 backdrop-blur-md shrink-0">
             <div className="flex items-center gap-3">
@@ -514,7 +543,6 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
-            onWheel={handleWheel}
             onDoubleClick={handleResetView}
             className={`flex-1 relative overflow-hidden flex items-center justify-center p-6 bg-bg ${
               isDragging ? "cursor-grabbing" : "cursor-grab"
@@ -552,6 +580,7 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
               <button
                 type="button"
                 onClick={handleZoomOut}
+                aria-label="Zoom out"
                 title="Zoom Out (-)"
                 className="rounded-xl p-2 text-neutral-400 hover:bg-white/8 hover:text-white transition-colors cursor-pointer"
               >
@@ -561,6 +590,7 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
               <button
                 type="button"
                 onClick={handleResetView}
+                aria-label="Reset zoom to 100%"
                 title="Reset to 100% and Center (R / 0)"
                 className="px-2.5 py-1 font-mono text-xs font-semibold text-neutral-300 hover:text-white transition-colors cursor-pointer"
               >
@@ -570,6 +600,7 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
               <button
                 type="button"
                 onClick={handleZoomIn}
+                aria-label="Zoom in"
                 title="Zoom In (+)"
                 className="rounded-xl p-2 text-neutral-400 hover:bg-white/8 hover:text-white transition-colors cursor-pointer"
               >

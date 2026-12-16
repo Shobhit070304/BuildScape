@@ -15,8 +15,8 @@ export interface IDiscussionComment {
 
 const DiscussionCommentSchema = new Schema<IDiscussionComment>(
   {
-    discussionId: { type: Schema.Types.ObjectId, ref: "Discussion", required: true, index: true },
-    author: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    discussionId: { type: Schema.Types.ObjectId, ref: "Discussion", required: true },
+    author: { type: Schema.Types.ObjectId, ref: "User", required: true },
     content: { type: String, required: true, trim: true, maxlength: 10000 },
     parentId: { type: Schema.Types.ObjectId, ref: "DiscussionComment", index: true },
     upvotes: [{ type: Schema.Types.ObjectId, ref: "User" }],

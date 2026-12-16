@@ -11,17 +11,21 @@ interface DrawerMessage extends AssistantChatMessage {
   id: string;
 }
 
+const DEBUG_SNIPPET_TEMPLATE =
+  "I hit this error on this task:\n```\n\n```\nWhat should I check next?";
+
 interface AssistantDrawerProps {
   project: Project;
   phase: Phase;
   tasks: { id: string; title: string }[];
+  initialDraft?: string | null;
   onClose: () => void;
 }
 
-export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDrawerProps) {
+export function AssistantDrawer({ project, phase, tasks, initialDraft, onClose }: AssistantDrawerProps) {
   const [taskId, setTaskId] = useState(tasks[0]?.id ?? "");
   const [messages, setMessages] = useState<DrawerMessage[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft ?? "");
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +56,7 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
       }
       if (event.key === "Tab") {
         const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
         ));
         if (focusable.length === 0) {
           event.preventDefault();
@@ -96,6 +100,8 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
     endRef.current?.scrollIntoView({ behavior: sending ? "smooth" : "auto", block: "end" });
   }, [messages, sending]);
 
+  const [clearing, setClearing] = useState(false);
+
   const submitMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = draft.trim();
@@ -118,7 +124,8 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
       }, controller.signal);
     } catch (requestError) {
       if (!controller.signal.aborted) {
-        setMessages((current) => current.filter((message) => message.id !== assistantId));
+        setMessages((current) => current.filter((message) => message.id !== userMessage.id && message.id !== assistantId));
+        setDraft(text);
         setError(requestError instanceof Error ? requestError.message : "The assistant could not answer right now.");
       }
     } finally {
@@ -131,15 +138,20 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
   };
 
   const clearConversation = async () => {
-    if (sending || loadingHistory || messages.length === 0) return;
+    if (sending || clearing || loadingHistory || messages.length === 0) return;
+    setClearing(true);
     setError(null);
     try {
       await api.clearAssistantHistory(project.slug, phase.id, taskId);
       setMessages([]);
     } catch (clearError) {
       setError(clearError instanceof Error ? clearError.message : "Could not clear this conversation.");
+    } finally {
+      setClearing(false);
     }
   };
+
+  if (typeof document === "undefined") return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRef.current(); }}>
@@ -184,7 +196,7 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-5" aria-live="polite" aria-busy={loadingHistory}>
           <div className="mb-4 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 text-xs leading-relaxed text-neutral-400">
-            Your question and selected task text are sent to Groq; this chat is stored in Upstash for 24 hours. Only the selected task and basic project details are used. Saved notes are not included. Don’t enter passwords, API keys, or sensitive information.
+            Your question and selected task context are sent to Groq; this chat is saved in Upstash for 7 days. Saved notes are not included. Don’t enter passwords, API keys, or sensitive information.
           </div>
 
           {tasks.length > 0 && (
@@ -192,8 +204,13 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
               Ask about this task
               <select
                 value={taskId}
-                onChange={(event) => { setTaskId(event.target.value); setMessages([]); setError(null); }}
-                disabled={sending}
+                onChange={(event) => {
+                  setTaskId(event.target.value);
+                  setLoadingHistory(true);
+                  setMessages([]);
+                  setError(null);
+                }}
+                disabled={sending || clearing}
                 className="rounded-lg border border-white/10 bg-[#0E0E14] px-3 py-2 text-sm text-neutral-100 outline-none focus:border-white/30"
               >
                 {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
@@ -228,6 +245,13 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
                     {prompt}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => { setDraft(DEBUG_SNIPPET_TEMPLATE); textareaRef.current?.focus(); }}
+                  className="rounded-full border border-white/10 bg-[#0A0A0E] px-2.5 py-1 text-[11px] text-neutral-300 transition-colors hover:border-white/30 hover:text-white cursor-pointer"
+                >
+                  Paste error
+                </button>
               </div>
             </div>
           )}
@@ -286,14 +310,27 @@ export function AssistantDrawer({ project, phase, tasks, onClose }: AssistantDra
                   formRef.current?.requestSubmit();
                 }
               }}
-              maxLength={2000}
+              maxLength={4000}
               rows={3}
-              placeholder="Ask about this phase…"
+              placeholder="Ask about this phase or paste an error / stack trace…"
               className="max-h-36 w-full resize-y bg-transparent px-2 py-1 text-sm text-neutral-100 outline-none placeholder:text-neutral-500"
               disabled={loadingHistory || sending}
             />
             <div className="flex items-center justify-between gap-3 px-2 pb-1">
-              <span className="text-[10px] text-neutral-500">Enter to send · Shift+Enter for newline</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n\`\`\`\n\n\`\`\`` : DEBUG_SNIPPET_TEMPLATE));
+                    textareaRef.current?.focus();
+                  }}
+                  disabled={loadingHistory || sending}
+                  className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-neutral-300 transition-colors hover:border-white/25 hover:text-white cursor-pointer disabled:opacity-40"
+                >
+                  Paste error / snippet
+                </button>
+                <span className="hidden sm:inline text-[10px] text-neutral-500">Enter to send · Shift+Enter for newline</span>
+              </div>
               <button
                 type="submit"
                 disabled={loadingHistory || sending || !draft.trim()}

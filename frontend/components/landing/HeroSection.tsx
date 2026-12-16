@@ -1,11 +1,9 @@
-"use client";
-
 import Link from "next/link";
 import {
   ArrowRight,
-  Database,
+  Layers,
   Code2,
-  Server,
+  ListChecks,
 } from "lucide-react";
 import { TechIcon } from "@/components/TechBadge";
 
@@ -37,37 +35,41 @@ export function HeroSection() {
                 <div className="h-2 w-2 rounded-full bg-rose-500/80" />
                 <div className="h-2 w-2 rounded-full bg-amber-500/80" />
                 <div className="h-2 w-2 rounded-full bg-emerald-500/80" />
-                <span className="font-mono text-[10px] text-neutral-400 ml-1.5">buildscape-guide</span>
+                <span className="font-mono text-[10px] text-neutral-400 ml-1.5">phase-1 · task-1.1</span>
               </div>
               <span className="font-mono text-[9px] text-neutral-400">GUIDE PREVIEW</span>
             </div>
             <div className="font-mono text-[11px] text-neutral-300 space-y-1">
-              <p className="text-neutral-500">$ buildscape start</p>
-              <p className="text-neutral-300">→ Read the next task</p>
-              <p className="text-neutral-300">→ Build and test locally</p>
+              <p className="text-neutral-500">1. Read the architecture brief</p>
+              <p className="text-neutral-300">2. Build &amp; test in your editor</p>
+              <p className="text-neutral-300">3. Check off tasks &amp; take notes</p>
               <p className="text-neutral-400 text-[10px] pt-1">Your code runs on your machine.</p>
             </div>
           </div>
 
-          {/* Floating Technology Pills */}
+          {/* Real Language Track Pills */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E0E14] px-3 py-1.5 text-xs font-mono text-neutral-300 shadow-lg">
               <TechIcon name="Go" className="h-3.5 w-3.5" />
-              <span>Golang Engine</span>
+              <span>Golang</span>
             </div>
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E0E14] px-3 py-1.5 text-xs font-mono text-neutral-300 shadow-lg">
-              <Database className="h-3.5 w-3.5 text-indigo-400" />
-              <span>PostgreSQL</span>
+              <TechIcon name="Rust" className="h-3.5 w-3.5" />
+              <span>Rust</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E0E14] px-3 py-1.5 text-xs font-mono text-neutral-300 shadow-lg">
+              <TechIcon name="TypeScript" className="h-3.5 w-3.5" />
+              <span>TypeScript</span>
             </div>
           </div>
 
-          {/* Infrastructure Metrics Sticker */}
+          {/* Progression Levels Card */}
           <div className="rounded-xl border border-white/10 bg-[#0A0A0E]/80 p-3 flex items-center justify-between font-mono text-[11px] text-neutral-400 shadow-md">
             <div className="flex items-center gap-2">
-              <Server className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Docker Container</span>
+              <Layers className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Beginner → Advanced</span>
             </div>
-            <span className="text-emerald-400 font-semibold">Active</span>
+            <span className="text-emerald-400 font-semibold">3 Tiers</span>
           </div>
         </div>
 
@@ -77,7 +79,9 @@ export function HeroSection() {
           <div className="mb-5 inline-flex">
             <span className="inline-flex items-center gap-2 rounded-full border border-purple-500/25 bg-purple-950/40 px-3.5 py-1 text-xs font-mono font-semibold text-purple-200 shadow-sm shadow-purple-500/10 backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>PRODUCTION ENGINEERING PLATFORM</span>
+              <span className="font-mono text-[10px] font-semibold text-purple-200">
+                GUIDED ENGINEERING WORKSPACE
+              </span>
             </span>
           </div>
 
@@ -141,19 +145,19 @@ export function HeroSection() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E0E14] px-3 py-1.5 text-xs font-mono text-neutral-300 shadow-lg">
               <TechIcon name="Python" className="h-3.5 w-3.5" />
-              <span>Python 3.12</span>
+              <span>Python &amp; FastAPI</span>
             </div>
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E0E14] px-3 py-1.5 text-xs font-mono text-neutral-300 shadow-lg">
               <TechIcon name="React" className="h-3.5 w-3.5" />
-              <span>React 19</span>
+              <span>React &amp; Next.js</span>
             </div>
           </div>
 
           {/* Project guide invitation */}
           <div className="rounded-xl border border-white/10 bg-[#0A0A0E]/80 p-3 flex items-center justify-between font-mono text-[11px] text-neutral-400 shadow-md">
             <div className="flex items-center gap-2">
-              <Code2 className="h-3.5 w-3.5 text-purple-400" />
-              <span>Project guides</span>
+              <ListChecks className="h-3.5 w-3.5 text-purple-400" />
+              <span>Phase checklists &amp; notes</span>
             </div>
             <Link href="/projects" className="text-white font-semibold hover:text-neutral-300">Browse</Link>
           </div>

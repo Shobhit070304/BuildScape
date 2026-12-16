@@ -27,14 +27,19 @@ export async function generateMetadata({ params }: BlogPostPageProps): Promise<M
     };
   }
 
+  const parsedDate = new Date(post.publishedAt);
+  const isoDate = Number.isNaN(parsedDate.getTime()) ? undefined : parsedDate.toISOString();
+
   return {
     title: `${post.title} — BuildScape Engineering Log`,
     description: post.excerpt,
+    alternates: { canonical: `/blog/${post.slug}` },
     openGraph: {
       title: post.title,
       description: post.excerpt,
       type: "article",
-      publishedTime: post.publishedAt,
+      ...(isoDate ? { publishedTime: isoDate } : {}),
+      images: [{ url: "/apple-touch-icon.png", width: 180, height: 180, alt: post.title }],
     },
   };
 }
@@ -77,9 +82,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
           {/* Article Header */}
           <header className="mb-10 pb-8 border-b border-white/[0.08]">
             <div className="flex items-center gap-3 font-mono text-xs text-neutral-400 mb-3.5">
-              <span className="rounded border border-indigo-500/30 bg-indigo-950/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-300 uppercase tracking-wider">
-                {post.category}
-              </span>
+              <span>Entry {post.number}</span>
               <span>·</span>
               <span className="flex items-center gap-1">
                 <Calendar className="h-3 w-3" />

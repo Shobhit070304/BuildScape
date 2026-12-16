@@ -69,24 +69,25 @@ export function useProgress(
     loadError: null,
   });
   const phaseSaveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const taskSaveQueue = useRef<Promise<boolean>>(Promise.resolve(false));
   const requestVersion = useRef(0);
   const phaseToggleInFlight = useRef(false);
   const prefetchedProgressRef = useRef<{
     slug: string;
+    userId: string;
     promise: Promise<Awaited<ReturnType<typeof api.getProgress>>>;
   } | null>(null);
 
-  // When enabled in workspace, start fetching progress in parallel with getMe() using the httpOnly cookie.
+  // When authenticated and enabled in workspace, prefetch progress cleanly for that user.
   useEffect(() => {
-    if (!optimisticFetch || !enabled || guestPreview) {
+    if (!optimisticFetch || !enabled || guestPreview || !user?.id) {
       prefetchedProgressRef.current = null;
       return;
     }
     const promise = api.getProgress(projectSlug);
-    // Attach no-op catch so an unauthenticated 401 never triggers an unhandled rejection warning.
     promise.catch(() => undefined);
-    prefetchedProgressRef.current = { slug: projectSlug, promise };
-  }, [optimisticFetch, enabled, guestPreview, projectSlug]);
+    prefetchedProgressRef.current = { slug: projectSlug, userId: user.id, promise };
+  }, [optimisticFetch, enabled, guestPreview, projectSlug, user?.id]);
 
   const fetchDbProgress = useCallback(async () => {
     if (!user || !enabled || guestPreview) return;
@@ -95,7 +96,8 @@ export function useProgress(
 
     try {
       const prefetched =
-        prefetchedProgressRef.current?.slug === projectSlug
+        prefetchedProgressRef.current?.slug === projectSlug &&
+        prefetchedProgressRef.current?.userId === user.id
           ? prefetchedProgressRef.current.promise
           : null;
       prefetchedProgressRef.current = null;
@@ -256,70 +258,85 @@ export function useProgress(
   const toggleTask = useCallback(
     async (phaseId: string, taskId: string, allPhaseTaskIds?: string[]) => {
       if (!user && !guestPreview) return false;
-      const currentTasks = state.completedTasks[phaseId] || [];
-      const isNowCompleting = !currentTasks.includes(taskId);
+      const runToggle = async (): Promise<boolean> => {
+        let nextCompleting = false;
+        let previousTasksSnapshot: string[] = [];
+        let previousCompletedSnapshot: string[] = [];
 
-      // Optimistic update
-      const updatedTasks = isNowCompleting
-        ? [...currentTasks, taskId]
-        : currentTasks.filter((id) => id !== taskId);
+        setState((prev) => {
+          const currentTasks = prev.completedTasks[phaseId] || [];
+          previousTasksSnapshot = currentTasks;
+          previousCompletedSnapshot = prev.completed;
+          nextCompleting = !currentTasks.includes(taskId);
+          const updatedTasks = nextCompleting
+            ? [...currentTasks, taskId]
+            : currentTasks.filter((id) => id !== taskId);
 
-      const allTasksNowCompleted =
-        isNowCompleting &&
-        allPhaseTaskIds &&
-        allPhaseTaskIds.length > 0 &&
-        allPhaseTaskIds.every((id) => updatedTasks.includes(id));
+          const allDone =
+            nextCompleting &&
+            allPhaseTaskIds &&
+            allPhaseTaskIds.length > 0 &&
+            allPhaseTaskIds.every((id) => updatedTasks.includes(id));
 
-      const shouldAutoMarkPhase = allTasksNowCompleted && !state.completed.includes(phaseId);
-      const previousCompleted = state.completed;
+          const nextCompletedPhases = allDone
+            ? (prev.completed.includes(phaseId) ? prev.completed : [...prev.completed, phaseId])
+            : (!nextCompleting ? prev.completed.filter((id) => id !== phaseId) : prev.completed);
 
-      setState((prev) => ({
-        ...prev,
-        completed: shouldAutoMarkPhase ? [...prev.completed, phaseId] : prev.completed,
-        completedTasks: {
-          ...prev.completedTasks,
-          [phaseId]: updatedTasks,
-        },
-      }));
+          const nextCompletedTasks = { ...prev.completedTasks, [phaseId]: updatedTasks };
+          if (guestPreview) {
+            writeGuestProgress(projectSlug, {
+              currentPhaseIndex: prev.currentPhaseIndex,
+              completed: nextCompletedPhases,
+              completedTasks: nextCompletedTasks,
+            });
+          }
 
-      if (guestPreview) {
-        writeGuestProgress(projectSlug, {
-          currentPhaseIndex: state.currentPhaseIndex,
-          completed: shouldAutoMarkPhase ? [...previousCompleted, phaseId] : previousCompleted,
-          completedTasks: { ...state.completedTasks, [phaseId]: updatedTasks },
+          return {
+            ...prev,
+            completed: nextCompletedPhases,
+            completedTasks: nextCompletedTasks,
+          };
         });
-        return true;
-      }
 
-      try {
-        const res = await api.toggleTaskProgress(projectSlug, phaseId, taskId, isNowCompleting);
-        setState((prev) => ({
-          ...prev,
-          completed:
-            res.phaseCompleted && !prev.completed.includes(phaseId)
-              ? [...prev.completed, phaseId]
-              : prev.completed,
-          completedTasks: {
-            ...prev.completedTasks,
-            [phaseId]: res.completedTasks,
-          },
-        }));
-        return true;
-      } catch (err) {
-        console.error("Failed to toggle task progress:", err);
-        // Rollback
-        setState((prev) => ({
-          ...prev,
-          completed: previousCompleted,
-          completedTasks: {
-            ...prev.completedTasks,
-            [phaseId]: currentTasks,
-          },
-        }));
-        return false;
-      }
+        if (guestPreview) {
+          return true;
+        }
+
+        try {
+          const res = await api.toggleTaskProgress(projectSlug, phaseId, taskId, nextCompleting);
+          setState((prev) => ({
+            ...prev,
+            completed:
+              res.phaseCompleted && !prev.completed.includes(phaseId)
+                ? [...prev.completed, phaseId]
+                : !res.completed
+                ? prev.completed.filter((id) => id !== phaseId)
+                : prev.completed,
+            completedTasks: {
+              ...prev.completedTasks,
+              [phaseId]: res.completedTasks,
+            },
+          }));
+          return true;
+        } catch (err) {
+          console.error("Failed to toggle task progress:", err);
+          setState((prev) => ({
+            ...prev,
+            completed: previousCompletedSnapshot,
+            completedTasks: {
+              ...prev.completedTasks,
+              [phaseId]: previousTasksSnapshot,
+            },
+          }));
+          return false;
+        }
+      };
+
+      const queued = taskSaveQueue.current.catch(() => false).then(runToggle);
+      taskSaveQueue.current = queued;
+      return queued;
     },
-    [state.completed, state.completedTasks, state.currentPhaseIndex, user, projectSlug, guestPreview]
+    [user, projectSlug, guestPreview]
   );
 
   const setActivePhase = useCallback((phaseId: string, index: number) => {
@@ -349,7 +366,10 @@ export function useProgress(
       writeGuestProgress(projectSlug, { currentPhaseIndex: 0, completed: [], completedTasks: {} });
       return true;
     }
-    if (!user || state.completed.length === 0) return false;
+    const hasTasks = Object.values(state.completedTasks).some((ids) => ids.length > 0);
+    if (!user || (state.completed.length === 0 && !hasTasks && state.currentPhaseIndex === 0)) {
+      return false;
+    }
     try {
       await api.clearProgress(projectSlug);
       await fetchDbProgress();
@@ -358,7 +378,7 @@ export function useProgress(
       console.error("Failed to reset progress in DB:", err);
       return false;
     }
-  }, [user, state.completed, projectSlug, fetchDbProgress, guestPreview]);
+  }, [user, state.completed.length, state.completedTasks, state.currentPhaseIndex, projectSlug, fetchDbProgress, guestPreview]);
 
   const belongsToCurrentUser = guestPreview
     ? state.ownerId === "guest"

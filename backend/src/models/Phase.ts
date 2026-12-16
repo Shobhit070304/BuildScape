@@ -16,7 +16,7 @@ export interface IPhase {
 }
 
 const TaskSchema = new Schema<ITask>(
-  { id: String, title: String },
+  { id: { type: String, required: true }, title: { type: String, required: true } },
   { _id: false }
 );
 

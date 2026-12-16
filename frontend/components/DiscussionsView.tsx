@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition, useRef } from "react";
+import { useState, useEffect, useTransition, useRef, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
@@ -47,8 +47,11 @@ const CATEGORY_STYLES: Record<DiscussionCategory, { badge: string; label: string
   tip: { badge: "border-emerald-500/30 bg-emerald-950/40 text-emerald-300", label: "Tip" },
 };
 
-function formatTimeAgo(dateString: string): string {
+function formatTimeAgo(dateString: string, hydrated = true): string {
   const date = new Date(dateString);
+  if (!hydrated) {
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  }
   const now = new Date();
   const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
 
@@ -59,30 +62,48 @@ function formatTimeAgo(dateString: string): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d ago`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 interface DiscussionsViewProps {
   initialDiscussions?: DiscussionItem[];
   initialProjects?: ApiProject[];
+  initialProjectSlug?: string;
 }
 
-export function DiscussionsView({ initialDiscussions, initialProjects }: DiscussionsViewProps) {
+export function DiscussionsView({
+  initialDiscussions,
+  initialProjects,
+  initialProjectSlug = "",
+}: DiscussionsViewProps) {
   const { user } = useAuth();
   const [, startTransition] = useTransition();
 
-  const hasInitialDiscussions = initialDiscussions !== undefined && initialDiscussions.length > 0;
+  const hasInitialDiscussions =
+    !initialProjectSlug && initialDiscussions !== undefined && initialDiscussions.length > 0;
   const hasInitialProjects = initialProjects !== undefined && initialProjects.length > 0;
 
-  const [discussions, setDiscussions] = useState<DiscussionItem[]>(initialDiscussions ?? []);
+  const [discussions, setDiscussions] = useState<DiscussionItem[]>(
+    hasInitialDiscussions ? (initialDiscussions ?? []) : []
+  );
   const [loading, setLoading] = useState(!hasInitialDiscussions);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
-  // Filters
+  // Filters & Pagination
   const [selectedCategory, setSelectedCategory] = useState<"all" | DiscussionCategory>("all");
   const [selectedSort, setSelectedSort] = useState<"trending" | "latest" | "top" | "unanswered">("trending");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [selectedProject, setSelectedProject] = useState<string>("");
+  const [selectedProject, setSelectedProject] = useState<string>(initialProjectSlug);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   // Projects list for filter & composer
   const [projects, setProjects] = useState<ApiProject[]>(initialProjects ?? []);
@@ -92,20 +113,35 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
   const [newTitle, setNewTitle] = useState("");
   const [newContent, setNewContent] = useState("");
   const [newCategory, setNewCategory] = useState<DiscussionCategory>("general");
-  const [newProjectSlug, setNewProjectSlug] = useState("");
+  const [newProjectSlug, setNewProjectSlug] = useState(initialProjectSlug);
   const [previewTab, setPreviewTab] = useState<"write" | "preview">("write");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
   const usedInitialRender = useRef(hasInitialDiscussions);
+  const hasAnyDiscussionsRef = useRef(discussions.length > 0);
+  useEffect(() => {
+    hasAnyDiscussionsRef.current = discussions.length > 0;
+  }, [discussions.length]);
 
   // Debounce search
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(searchQuery);
+      setPage(1);
     }, 300);
     return () => clearTimeout(handler);
   }, [searchQuery]);
+
+  // Escape closes composer modal
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !creating) setIsModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isModalOpen, creating]);
 
   // Load projects list only if not preloaded via SSR
   useEffect(() => {
@@ -118,13 +154,14 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
       .catch((err) => console.error("Failed to load projects:", err));
   }, [hasInitialProjects]);
 
-  // Fetch discussions when filters change, or to hydrate user-specific hasUpvoted once authenticated
+  // Fetch discussions when filters or pagination change
   useEffect(() => {
     const isDefaultFilters =
       selectedCategory === "all" &&
       selectedSort === "trending" &&
       !debouncedSearch &&
-      !selectedProject;
+      !selectedProject &&
+      page === 1;
 
     if (usedInitialRender.current && isDefaultFilters && !user) {
       return;
@@ -132,11 +169,13 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
     usedInitialRender.current = false;
 
     let cancelled = false;
-    // Avoid blanking out SSR content when refreshing in the background for user upvote state
-    if (!isDefaultFilters || discussions.length === 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLoading(true);
-    }
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLoadError(null);
+      if (!isDefaultFilters || !hasAnyDiscussionsRef.current) {
+        setLoading(true);
+      }
+    });
 
     api
       .getDiscussions({
@@ -144,14 +183,18 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
         projectSlug: selectedProject || undefined,
         sort: selectedSort,
         q: debouncedSearch || undefined,
+        page,
       })
       .then((res) => {
         if (!cancelled) {
           setDiscussions(res.discussions || []);
+          setTotalPages(Math.max(1, res.totalPages || 1));
         }
       })
       .catch((err) => {
-        if (!cancelled) console.error("Failed to load discussions:", err);
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : "Failed to load discussions.");
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -160,21 +203,22 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCategory, selectedSort, debouncedSearch, selectedProject, user?.id]);
+  }, [selectedCategory, selectedSort, debouncedSearch, selectedProject, page, user, reloadNonce]);
 
   const handleToggleUpvote = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (!user) {
-      alert("Please sign in to upvote discussions.");
+      setActionNotice("Sign in to upvote discussions.");
       return;
     }
+    setActionNotice(null);
 
-    // Optimistic update
+    let previousItem: DiscussionItem | undefined;
     setDiscussions((prev) =>
       prev.map((d) => {
         if (d.id === id) {
+          previousItem = d;
           const nextUpvoted = !d.hasUpvoted;
           return {
             ...d,
@@ -191,8 +235,12 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
       setDiscussions((prev) =>
         prev.map((d) => (d.id === id ? { ...d, hasUpvoted: res.hasUpvoted, upvoteCount: res.upvoteCount } : d))
       );
-    } catch (err) {
-      console.error("Failed to toggle upvote:", err);
+    } catch {
+      if (previousItem) {
+        const snapshot = previousItem;
+        setDiscussions((prev) => prev.map((d) => (d.id === id ? snapshot : d)));
+      }
+      setActionNotice("Could not update upvote. Please try again.");
     }
   };
 
@@ -321,8 +369,9 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
               {searchQuery && (
                 <button
                   type="button"
+                  aria-label="Clear search"
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -331,8 +380,9 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
 
             {/* Project Filter */}
             <select
+              aria-label="Filter by project"
               value={selectedProject}
-              onChange={(e) => setSelectedProject(e.target.value)}
+              onChange={(e) => { setSelectedProject(e.target.value); setPage(1); }}
               className="rounded-lg border border-white/10 bg-[#0A0A0E] px-2.5 py-1.5 text-xs text-neutral-300 focus:border-white/30 focus:outline-none cursor-pointer"
             >
               <option value="">All Projects</option>
@@ -345,8 +395,9 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
 
             {/* Sort Filter */}
             <select
+              aria-label="Sort discussions"
               value={selectedSort}
-              onChange={(e) => setSelectedSort(e.target.value as typeof selectedSort)}
+              onChange={(e) => { setSelectedSort(e.target.value as typeof selectedSort); setPage(1); }}
               className="rounded-lg border border-white/10 bg-[#0A0A0E] px-2.5 py-1.5 text-xs text-neutral-300 focus:border-white/30 focus:outline-none cursor-pointer"
             >
               <option value="trending">🔥 Trending</option>
@@ -358,11 +409,36 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
         </div>
 
         {/* Discussions List */}
+        {actionNotice && (
+          <div className="mt-4 flex items-center justify-between rounded-lg border border-white/10 bg-[#0A0A0E] px-3.5 py-2 text-xs text-neutral-300">
+            <span>{actionNotice}</span>
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              aria-label="Dismiss notice"
+              className="text-neutral-500 hover:text-white cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         <div className="mt-6 space-y-3">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-20 text-neutral-500">
               <Loader2 className="h-6 w-6 animate-spin text-neutral-400 mb-2" />
               <p className="text-xs">Loading discussions...</p>
+            </div>
+          ) : loadError ? (
+            <div className="rounded-xl border border-rose-500/20 bg-rose-950/15 p-8 text-center">
+              <p className="text-xs text-rose-200 mb-3">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-neutral-200 cursor-pointer"
+              >
+                Retry
+              </button>
             </div>
           ) : discussions.length === 0 ? (
             <div className="rounded-xl border border-white/10 bg-white/[0.02] p-12 text-center">
@@ -393,6 +469,8 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
                   {/* Upvote Box */}
                   <button
                     type="button"
+                    aria-pressed={d.hasUpvoted}
+                    aria-label={`Upvote discussion (${d.upvoteCount})`}
                     onClick={(e) => void handleToggleUpvote(d.id, e)}
                     className={`flex flex-col items-center justify-center rounded-lg border px-2 py-1.5 min-w-[42px] transition-all cursor-pointer ${
                       d.hasUpvoted
@@ -432,7 +510,7 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
                       </Link>
 
                       <span className="text-neutral-600">•</span>
-                      <span>{formatTimeAgo(d.createdAt)}</span>
+                      <span>{formatTimeAgo(d.createdAt, hydrated)}</span>
 
                       <span className="text-neutral-600">•</span>
 
@@ -489,20 +567,55 @@ export function DiscussionsView({ initialDiscussions, initialProjects }: Discuss
               );
             })
           )}
+
+          {!loading && !loadError && totalPages > 1 && (
+            <div className="flex items-center justify-between pt-4 border-t border-white/8 text-xs font-mono text-neutral-400">
+              <span>
+                Page {page} of {totalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-white/10 bg-[#0A0A0E] px-3 py-1.5 text-neutral-300 hover:border-white/25 hover:text-white disabled:opacity-40 cursor-pointer"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="rounded-lg border border-white/10 bg-[#0A0A0E] px-3 py-1.5 text-neutral-300 hover:border-white/25 hover:text-white disabled:opacity-40 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </main>
 
       {/* New Discussion Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-discussion-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !creating) setIsModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+        >
           <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#0A0A0E] p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
                 <MessageSquare className="h-4 w-4 text-indigo-400" />
-                <h3 className="text-base font-semibold text-white">Start a New Discussion</h3>
+                <h3 id="new-discussion-modal-title" className="text-base font-semibold text-white">Start a New Discussion</h3>
               </div>
               <button
                 type="button"
+                aria-label="Close new discussion dialog"
                 onClick={() => setIsModalOpen(false)}
                 className="rounded-lg p-1 text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
               >

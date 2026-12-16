@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, Layers, ArrowRight } from "lucide-react";
 import type { Project } from "@/lib/projects";
@@ -39,6 +40,13 @@ function stripMarkdown(text: string): string {
 export function CurriculumPhasesList({ project, progress }: CurriculumPhasesListProps) {
   const router = useRouter();
   const { enrolled, completed, hydrated } = progress;
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
 
   const handleClick = (phaseId: string) => {
     if (!enrolled) {
@@ -46,12 +54,21 @@ export function CurriculumPhasesList({ project, progress }: CurriculumPhasesList
       if (box) {
         box.scrollIntoView({ behavior: "smooth", block: "center" });
         box.classList.add("ring-2", "ring-white", "transition-all", "duration-500");
-        setTimeout(() => box.classList.remove("ring-2", "ring-white"), 2000);
+        if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = window.setTimeout(() => box.classList.remove("ring-2", "ring-white"), 2000);
       }
       return;
     }
     router.push(`/projects/${project.slug}/workspace?phase=${phaseId}`);
   };
+
+  if (project.phases.length === 0) {
+    return (
+      <div className="py-8 text-center text-xs font-mono text-neutral-400">
+        Curriculum phases are being prepared for this project.
+      </div>
+    );
+  }
 
   const totalTasks = project.phases.reduce((acc, p) => acc + (p.tasks?.length ?? 0), 0);
 

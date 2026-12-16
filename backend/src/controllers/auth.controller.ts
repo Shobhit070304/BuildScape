@@ -9,7 +9,9 @@ import {
   getGitHubAuthorizeUrl,
   getUserProfile,
   handleGitHubOAuthCallback,
+  linkGoogleToAccount,
   loginWithGoogle,
+  unlinkProviderFromAccount,
   updateUsername,
   updateUserProfile,
 } from "../services/auth.service";
@@ -154,11 +156,28 @@ export const editProfile = asyncHandler(async (req, res) => {
   res.json({ user: formatAuthUser(user) });
 });
 
+export const linkGoogleAccount = asyncHandler(async (req, res) => {
+  const credential = req.body?.credential;
+  if (typeof credential !== "string" || !credential) {
+    throw new HttpError(400, "Google credential is required");
+  }
+  const user = await linkGoogleToAccount(req.user!.userId, credential);
+  res.json({ user: formatAuthUser(user) });
+});
+
+export const unlinkAuthProvider = asyncHandler(async (req, res) => {
+  const rawProvider = Array.isArray(req.params.provider) ? req.params.provider[0] : req.params.provider;
+  if (rawProvider !== "google" && rawProvider !== "github") {
+    throw new HttpError(400, "Unsupported sign-in provider");
+  }
+  const user = await unlinkProviderFromAccount(req.user!.userId, rawProvider);
+  res.json({ user: formatAuthUser(user) });
+});
+
 export const exportMyData = asyncHandler(async (req, res) => {
   const data = await exportUserData(req.user!.userId);
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="buildscape-account-export.json"');
-  res.send(JSON.stringify(data, null, 2));
+  res.json(data);
 });
 
 export const deleteMyAccount = asyncHandler(async (req, res) => {

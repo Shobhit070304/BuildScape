@@ -11,6 +11,8 @@ import {
   revokeSingleSession,
   changeUsername,
   editProfile,
+  linkGoogleAccount,
+  unlinkAuthProvider,
   exportMyData,
   deleteMyAccount,
 } from "../controllers/auth.controller";
@@ -22,6 +24,8 @@ const router = Router();
 // Public provider capabilities & OAuth flows
 router.get("/providers", getProviders);
 router.post("/google", authWriteLimiter, googleAuth);
+router.post("/google/link", authenticate, sensitiveAccountLimiter, linkGoogleAccount);
+router.delete("/providers/:provider", authenticate, sensitiveAccountLimiter, unlinkAuthProvider);
 router.get("/github", authWriteLimiter, optionalAuthenticate, githubAuthStart);
 router.get("/github/callback", authWriteLimiter, githubAuthCallback);
 

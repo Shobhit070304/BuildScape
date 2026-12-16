@@ -4,6 +4,7 @@ export interface IUserProjectEnrollment {
   userId: mongoose.Types.ObjectId;
   projectId: mongoose.Types.ObjectId;
   enrolledAt: Date;
+  updatedAt?: Date;
   completedAt?: Date;
   currentPhaseIndex: number; // 0-based index of active phase
 }
@@ -15,12 +16,12 @@ const EnrollmentSchema = new Schema<IUserProjectEnrollment>(
     completedAt: { type: Date },
     currentPhaseIndex: { type: Number, default: 0 },
   },
-  { timestamps: { createdAt: "enrolledAt", updatedAt: false } }
+  { timestamps: { createdAt: "enrolledAt", updatedAt: "updatedAt" } }
 );
 
 // One enrollment per user-project pair
 EnrollmentSchema.index({ userId: 1, projectId: 1 }, { unique: true });
-EnrollmentSchema.index({ userId: 1, enrolledAt: -1 });
+EnrollmentSchema.index({ userId: 1, updatedAt: -1, enrolledAt: -1 });
 EnrollmentSchema.index({ projectId: 1 });
 EnrollmentSchema.index({ completedAt: 1 });
 

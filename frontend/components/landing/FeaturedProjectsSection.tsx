@@ -51,7 +51,7 @@ export async function FeaturedProjectsSection() {
       ) : (
         <div className="rounded-2xl border border-white/10 bg-[#0A0A0E] p-8 text-center">
           <p className="text-xs text-neutral-400 mb-3">
-            Loading flagship engineering projects from the database.
+            No featured project guides are currently available here. Browse the full catalog instead.
           </p>
           <Link href="/projects" className="btn-primary text-xs">
             <span>Explore Projects Library</span>

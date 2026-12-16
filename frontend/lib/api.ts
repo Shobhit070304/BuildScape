@@ -80,6 +80,12 @@ export async function streamAssistantChat(
   }
 }
 
+let unauthorizedListener: (() => void) | null = null;
+
+export function setUnauthorizedListener(listener: (() => void) | null): void {
+  unauthorizedListener = listener;
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {}
@@ -87,11 +93,24 @@ async function request<T>(
   const apiUrl = getApiUrl();
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 15_000);
+
+  const callerSignal = options.signal;
+  const abortFromCaller = () => controller.abort();
+  if (callerSignal?.aborted) {
+    controller.abort();
+  } else {
+    callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  }
+
   try {
     const res = await fetch(`${apiUrl}${cleanPath}`, {
       ...options,
-      signal: options.signal ?? controller.signal,
+      signal: controller.signal,
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
@@ -100,18 +119,22 @@ async function request<T>(
     });
 
     if (!res.ok) {
+      if (res.status === 401 && cleanPath !== "/api/auth/me") {
+        unauthorizedListener?.();
+      }
       const err = await res.json().catch(() => ({ message: res.statusText }));
       throw new Error(err.message ?? err.error ?? "Request failed");
     }
 
     return await res.json() as T;
   } catch (error) {
-    if (controller.signal.aborted) {
+    if (timedOut) {
       throw new Error("The server took too long to respond. Check your connection and try again.");
     }
     throw error;
   } finally {
     clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -127,6 +150,17 @@ export const api = {
     request<{ user: AuthUser; isNew?: boolean }>("/api/auth/google", {
       method: "POST",
       body: JSON.stringify({ credential }),
+    }),
+
+  linkGoogleAccount: (credential: string) =>
+    request<{ user: AuthUser }>("/api/auth/google/link", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    }),
+
+  unlinkAuthProvider: (provider: "google" | "github") =>
+    request<{ user: AuthUser }>(`/api/auth/providers/${encodeURIComponent(provider)}`, {
+      method: "DELETE",
     }),
 
   logout: () =>
@@ -197,15 +231,15 @@ export const api = {
     }>("/api/projects/stats/public"),
 
   getProject: (slug: string) =>
-    request<{ project: ApiProject }>(`/api/projects/${slug}`),
+    request<{ project: ApiProject }>(`/api/projects/${encodeURIComponent(slug)}`),
 
   enrollProject: (slug: string) =>
-    request<{ enrollment: unknown }>(`/api/projects/${slug}/enroll`, {
+    request<{ enrollment: unknown }>(`/api/projects/${encodeURIComponent(slug)}/enroll`, {
       method: "POST",
     }),
 
   toggleSaveProject: (slug: string) =>
-    request<{ saved: boolean; savedProjects: string[] }>(`/api/projects/${slug}/save`, {
+    request<{ saved: boolean; savedProjects: string[] }>(`/api/projects/${encodeURIComponent(slug)}/save`, {
       method: "POST",
     }),
 
@@ -226,34 +260,48 @@ export const api = {
     }>("/api/projects/my/saved"),
 
   getProgress: (slug: string) =>
-    request<ProgressResponse>(`/api/projects/${slug}/progress`),
+    request<ProgressResponse>(`/api/projects/${encodeURIComponent(slug)}/progress`),
 
   clearProgress: (slug: string) =>
-    request<{ success: boolean }>(`/api/projects/${slug}/progress`, { method: "DELETE" }),
+    request<{ success: boolean }>(`/api/projects/${encodeURIComponent(slug)}/progress`, { method: "DELETE" }),
 
   setActivePhase: (slug: string, phaseId: string) =>
-    request<{ success: boolean; currentPhaseIndex: number }>(`/api/projects/${slug}/progress/active-phase`, {
+    request<{ success: boolean; currentPhaseIndex: number }>(`/api/projects/${encodeURIComponent(slug)}/progress/active-phase`, {
       method: "PUT", body: JSON.stringify({ phaseId }),
     }),
 
   getPhaseNote: (slug: string, phaseId: string) =>
-    request<{ content: string }>(`/api/projects/${slug}/phases/${encodeURIComponent(phaseId)}/note`),
+    request<{ content: string }>(`/api/projects/${encodeURIComponent(slug)}/phases/${encodeURIComponent(phaseId)}/note`),
+
+  exportProjectNotes: (slug: string) =>
+    request<{
+      projectTitle: string;
+      projectSlug: string;
+      deliverable: string;
+      notes: Array<{
+        phaseId: string;
+        orderIndex: number;
+        phaseTitle: string;
+        content: string;
+        updatedAt?: string;
+      }>;
+    }>(`/api/projects/${encodeURIComponent(slug)}/notes/export`),
 
   savePhaseNote: (slug: string, phaseId: string, content: string) =>
-    request<{ success: boolean; content: string }>(`/api/projects/${slug}/phases/${encodeURIComponent(phaseId)}/note`, {
+    request<{ success: boolean; content: string }>(`/api/projects/${encodeURIComponent(slug)}/phases/${encodeURIComponent(phaseId)}/note`, {
       method: "PUT", body: JSON.stringify({ content }),
     }),
 
   reportPhaseIssue: (slug: string, phaseId: string, data: { category: CurriculumIssueCategory; message: string }) =>
-    request<{ success: boolean; issue: AdminCurriculumIssue }>(`/api/projects/${slug}/phases/${encodeURIComponent(phaseId)}/issues`, {
+    request<{ success: boolean; issue: AdminCurriculumIssue }>(`/api/projects/${encodeURIComponent(slug)}/phases/${encodeURIComponent(phaseId)}/issues`, {
       method: "POST", body: JSON.stringify(data),
     }),
 
   getCurriculumIssues: (status?: CurriculumIssueStatus) =>
-    request<{ issues: AdminCurriculumIssue[] }>(`/api/admin/curriculum-issues${status ? `?status=${status}` : ""}`),
+    request<{ issues: AdminCurriculumIssue[] }>(`/api/admin/curriculum-issues${status ? `?status=${encodeURIComponent(status)}` : ""}`),
 
   updateCurriculumIssue: (id: string, status: CurriculumIssueStatus) =>
-    request<{ success: boolean; issue: AdminCurriculumIssue }>(`/api/admin/curriculum-issues/${id}`, {
+    request<{ success: boolean; issue: AdminCurriculumIssue }>(`/api/admin/curriculum-issues/${encodeURIComponent(id)}`, {
       method: "PATCH", body: JSON.stringify({ status }),
     }),
 
@@ -265,7 +313,7 @@ export const api = {
       completedPhases?: { phaseId: string; completedAt: string }[];
       completedTasks?: Record<string, string[]>;
     }>(
-      `/api/projects/${slug}/phases/${phaseId}/complete`,
+      `/api/projects/${encodeURIComponent(slug)}/phases/${encodeURIComponent(phaseId)}/complete`,
       { method: "POST" }
     ),
 
@@ -276,7 +324,7 @@ export const api = {
       completedPhases?: { phaseId: string; completedAt: string }[];
       completedTasks?: Record<string, string[]>;
     }>(
-      `/api/projects/${slug}/phases/${phaseId}/complete`,
+      `/api/projects/${encodeURIComponent(slug)}/phases/${encodeURIComponent(phaseId)}/complete`,
       { method: "DELETE" }
     ),
 
@@ -644,8 +692,11 @@ export interface PublicUserProject {
 export interface EnrolledProjectItem {
   enrollmentId: string;
   enrolledAt: string;
+  updatedAt?: string;
   completedAt?: string;
   currentPhaseIndex: number;
+  currentPhaseId?: string;
+  currentPhaseTitle?: string;
   completedCount: number;
   totalPhases: number;
   completedPhases: string[];

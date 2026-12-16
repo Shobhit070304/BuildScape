@@ -5,14 +5,15 @@ const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** Require same-origin requests for writes authenticated by the session cookie. */
 export function csrfProtection(req: Request, res: Response, next: NextFunction): void {
-  if (!unsafeMethods.has(req.method) || !req.cookies?.bs_token) {
+  const usesBearerToken = Boolean(req.headers.authorization?.startsWith("Bearer "));
+  if (!unsafeMethods.has(req.method) || !req.cookies?.bs_token || usesBearerToken) {
     next();
     return;
   }
 
-  const origin = req.get("origin");
+  const originHeader = req.get("origin") || req.get("referer");
   try {
-    if (origin && new URL(origin).origin === new URL(env.CORS_ORIGIN).origin) {
+    if (originHeader && new URL(originHeader).origin === new URL(env.CORS_ORIGIN).origin) {
       next();
       return;
     }
@@ -20,5 +21,5 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
     // Invalid/missing origins fail closed for cookie-authenticated writes.
   }
 
-  res.status(403).json({ error: "Request origin is not allowed" });
+  res.status(403).json({ success: false, message: "Request origin is not allowed" });
 }

@@ -272,7 +272,7 @@ export function ProjectOverviewView({
                     </h4>
                     <p className="text-xs text-emerald-300/80 mt-1 leading-relaxed">
                       {project.deliverable ||
-                        `By completing all ${project.phases.length} phases, you will deploy a complete, fully functioning version of this system live on cloud infrastructure.`}
+                        `By completing all ${project.phases.length} phases, you will have built and tested a complete, production-structured version of this system in your own local environment.`}
                     </p>
                   </div>
                 </div>

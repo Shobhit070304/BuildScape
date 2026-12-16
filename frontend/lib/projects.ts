@@ -154,8 +154,9 @@ export function getTrackColor(track: string): string {
 }
 
 export function getPhaseDescription(phase: Phase): string {
-  if (!phase.content) return "";
-  const match = phase.content.match(/What You Will Accomplish\s*\n+([\s\S]*?)(?=\n+---|\\n+##|$)/i);
+  if (phase.summary?.trim()) return phase.summary.trim();
+  if (!phase.content) return phase.title;
+  const match = phase.content.match(/(?:###\s+Phase overview|What You Will Accomplish)\s*\n+([\s\S]*?)(?=\n+---|\n+###|$)/i);
   if (match && match[1]) {
     return match[1]
       .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -170,6 +171,7 @@ export function getPhaseDescription(phase: Phase): string {
       trimmed &&
       !trimmed.startsWith("#") &&
       !trimmed.startsWith("-") &&
+      !trimmed.startsWith(">") &&
       !trimmed.startsWith("```") &&
       !trimmed.startsWith("---")
     ) {

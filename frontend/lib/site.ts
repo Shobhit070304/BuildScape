@@ -36,4 +36,5 @@ export const SITE_CONFIG = {
   links: {
     github: "https://github.com/Shobhit070304/buildscape",
   },
+  supportEmail: "sharmashobhit1000@gmail.com",
 };

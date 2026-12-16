@@ -80,10 +80,6 @@ export async function sendEmail(options: SendEmailOptions): Promise<boolean> {
 }
 
 export const emailService = {
-  isConfigured(): boolean {
-    return Boolean(env.RESEND_API_KEY);
-  },
-
   async sendWelcomeEmail(input: { to: string; name: string }): Promise<boolean> {
     const firstName = escapeHtml(input.name.split(" ")[0] || "Builder");
     const site = getSiteOrigin();

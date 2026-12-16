@@ -20,6 +20,7 @@ export function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const loadNotifications = async () => {
@@ -80,10 +81,13 @@ export function NotificationBell() {
   const handleMarkAllRead = async () => {
     if (unreadCount === 0 || markingAll) return;
     setMarkingAll(true);
+    setActionError(null);
     try {
       await api.markAllNotificationsRead();
       setUnreadCount(0);
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch {
+      setActionError("Could not mark notifications read. Please try again.");
     } finally {
       setMarkingAll(false);
     }
@@ -118,6 +122,11 @@ export function NotificationBell() {
 
       {open && (
         <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-white/12 bg-[#0A0A0E] shadow-2xl shadow-black/90 overflow-hidden z-50">
+          {actionError && (
+            <div className="border-b border-rose-500/20 bg-rose-950/30 px-3.5 py-2 text-[11px] text-rose-200">
+              {actionError}
+            </div>
+          )}
           <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-white">Notifications</span>

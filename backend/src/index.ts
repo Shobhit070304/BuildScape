@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
 import { env, validateEnv } from "./config/env";
 import { connectDB } from "./config/db";
 import { requestLogger } from "./middleware/requestLogger";
@@ -61,21 +62,49 @@ app.use(notFound);
 app.use(errorHandler);
 
 // Keep liveness available during a database outage; readiness stays false until MongoDB connects.
-app.listen(env.PORT, () => {
+const server = app.listen(env.PORT, () => {
   console.log(`🚀 Server listening on port ${env.PORT}`);
 });
 
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let shuttingDown = false;
+
 async function connectWithRetry(): Promise<void> {
+  if (shuttingDown) return;
   try {
     await connectDB();
   } catch (error) {
     console.error("❌ MongoDB connection failed; retrying in 5 seconds:", error);
-    const retry = setTimeout(() => void connectWithRetry(), 5000);
-    retry.unref();
+    if (!shuttingDown) {
+      retryTimer = setTimeout(() => void connectWithRetry(), 5000);
+      retryTimer.unref();
+    }
   }
 }
 
 void connectWithRetry();
+
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}; shutting down gracefully...`);
+  if (retryTimer) clearTimeout(retryTimer);
+
+  const forceExit = setTimeout(() => {
+    console.error("Forced shutdown after 10s timeout");
+    process.exit(1);
+  }, 10_000);
+  forceExit.unref();
+
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  });
+  await mongoose.disconnect().catch(() => undefined);
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
 
 export default app;
 

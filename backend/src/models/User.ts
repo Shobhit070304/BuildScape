@@ -26,7 +26,7 @@ const UserSchema = new Schema<IUser>(
   {
     googleId: { type: String, unique: true, sparse: true },
     githubId: { type: String, unique: true, sparse: true },
-    email: { type: String, required: true, unique: true },
+    email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     name: { type: String, required: true },
     username: { type: String, unique: true, sparse: true, trim: true, lowercase: true },
     avatar: { type: String },

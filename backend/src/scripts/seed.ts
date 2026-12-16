@@ -143,9 +143,15 @@ async function seed() {
   console.log("✅ Connected to MongoDB");
 
   const dataDir = path.resolve(__dirname, "../../data");
-  const readmeFiles = Array.from({ length: 7 }, (_, i) =>
-    path.join(dataDir, `README_${i + 1}.md`)
-  );
+  const readmeFiles = fs
+    .readdirSync(dataDir)
+    .filter((name) => /^README_\d+\.md$/.test(name))
+    .sort((a, b) => {
+      const numA = parseInt(a.match(/\d+/)?.[0] ?? "0", 10);
+      const numB = parseInt(b.match(/\d+/)?.[0] ?? "0", 10);
+      return numA - numB;
+    })
+    .map((name) => path.join(dataDir, name));
 
   let seeded = 0;
   for (const filePath of readmeFiles) {
@@ -155,13 +161,17 @@ async function seed() {
     }
     try {
       const projectData = parseReadme(filePath);
+      const syncExisting = process.argv.includes("--sync") || process.env.SYNC_PROJECTS === "1";
       const result = await Project.updateOne(
         { slug: projectData.slug },
-        { $setOnInsert: projectData },
-        { upsert: true }
+        syncExisting ? { $set: projectData } : { $setOnInsert: projectData },
+        { upsert: true, runValidators: true }
       );
       if (result.upsertedCount > 0) {
         console.log(`  ✔ Added [${projectData.category}] ${projectData.title} — ${projectData.phases.length} phases`);
+        seeded++;
+      } else if (syncExisting && result.modifiedCount > 0) {
+        console.log(`  ↻ Synced existing project: ${projectData.title}`);
         seeded++;
       } else {
         console.log(`  ↷ Kept existing project: ${projectData.title}`);

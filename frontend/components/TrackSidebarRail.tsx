@@ -30,6 +30,12 @@ export function TrackSidebarRail({
     <aside
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
+      onFocus={() => setIsHovered(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsHovered(false);
+        }
+      }}
       aria-label="Track Navigation Sidebar"
       className={`hidden xl:flex fixed left-0 top-14 bottom-0 z-40 flex-col border-r border-white/8 bg-[#07070A]/95 backdrop-blur-2xl shadow-[4px_0_24px_rgba(0,0,0,0.6)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] select-none ${
         isHovered ? "w-64 bg-[#0A0A0F]/98 shadow-black/90" : "w-16"
@@ -99,9 +105,11 @@ export function TrackSidebarRail({
       {/* Dedicated Tracks Navigation List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5 scrollbar-thin">
         {tracks.map((t) => {
+          const normalizedSelected = selectedTrack?.toLowerCase();
           const isTrackActive =
             pathTrackSlug === t.slug.toLowerCase() ||
-            selectedTrack?.toLowerCase() === t.slug.toLowerCase();
+            normalizedSelected === t.slug.toLowerCase() ||
+            normalizedSelected === t.name.toLowerCase();
 
           return (
             <div key={t.slug} className="relative group/track">

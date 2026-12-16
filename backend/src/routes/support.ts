@@ -41,10 +41,10 @@ router.post(
     });
 
     if (!deliveredViaEmail) {
-      res.status(503).json({
-        error: `Support email delivery is currently unavailable. Please email us directly at ${env.SUPPORT_EMAIL}.`,
-      });
-      return;
+      throw new HttpError(
+        503,
+        `Support email delivery is currently unavailable. Please email us directly at ${env.SUPPORT_EMAIL}.`
+      );
     }
 
     res.status(201).json({

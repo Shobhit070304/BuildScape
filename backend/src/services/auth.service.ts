@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Request } from "express";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
-import mongoose, { Types } from "mongoose";
+import { Types } from "mongoose";
+import { runWithOptionalTransaction } from "../config/db";
 import { env } from "../config/env";
 import { getRedisClient } from "../config/redis";
 import { CurriculumIssue } from "../models/CurriculumIssue";
@@ -17,8 +18,13 @@ import { UserPhaseNote } from "../models/UserPhaseNote";
 import { UserProjectEnrollment } from "../models/UserProjectEnrollment";
 import { UserSession, type AuthProvider } from "../models/UserSession";
 import { UserTaskProgress } from "../models/UserTaskProgress";
-import { userRepository } from "../repositories/users.repository";
-import { invalidateProjectCountsCache, invalidateReviewsCache } from "./cache.service";
+import { generateUniqueUsername, userRepository } from "../repositories/users.repository";
+import { clearAllUserAssistantHistory } from "./assistant.service";
+import {
+  invalidateProjectCountsCache,
+  invalidateReviewsCache,
+  invalidateStatsCache,
+} from "./cache.service";
 import { emailService } from "./email.service";
 import { HttpError } from "./httpError";
 import { notificationService } from "./notification.service";
@@ -26,6 +32,21 @@ import { SESSION_TTL_SECONDS, sessionService } from "./session.service";
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
 const OAUTH_STATE_PREFIX = "buildscape:v1:oauth:state:";
+const DEV_OAUTH_STATE_NONCES = new Map<string, number>();
+
+function storeDevOAuthNonce(nonce: string): void {
+  const now = Date.now();
+  for (const [key, expiresAt] of DEV_OAUTH_STATE_NONCES.entries()) {
+    if (expiresAt <= now) DEV_OAUTH_STATE_NONCES.delete(key);
+  }
+  DEV_OAUTH_STATE_NONCES.set(nonce, now + 600_000);
+}
+
+function consumeDevOAuthNonce(nonce: string): boolean {
+  const expiresAt = DEV_OAUTH_STATE_NONCES.get(nonce);
+  DEV_OAUTH_STATE_NONCES.delete(nonce);
+  return Boolean(expiresAt && expiresAt > Date.now());
+}
 
 interface GitHubStatePayload {
   nonce: string;
@@ -61,9 +82,12 @@ export function sanitizeNextPath(rawNext: unknown): string {
 
 function resolveGitHubCallbackUrl(req: Request): string {
   if (env.GITHUB_CALLBACK_URL) return env.GITHUB_CALLBACK_URL;
-  const host = req.get("host");
-  if (!host) return `http://localhost:${env.PORT}/api/auth/github/callback`;
-  return `${req.protocol}://${host}/api/auth/github/callback`;
+  const rawHost = req.get("host")?.trim() ?? "";
+  const safeHost = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost)
+    ? rawHost
+    : `localhost:${env.PORT}`;
+  const protocol = req.protocol === "https" ? "https" : "http";
+  return `${protocol}://${safeHost}/api/auth/github/callback`;
 }
 
 export function formatAuthUser(user: IUser & { _id: Types.ObjectId }) {
@@ -94,6 +118,7 @@ export function formatAuthUser(user: IUser & { _id: Types.ObjectId }) {
 
 function triggerNewUserOnboarding(user: IUser & { _id: Types.ObjectId }): void {
   void ProductEvent.create({ name: "signup" }).catch(() => undefined);
+  void invalidateStatsCache().catch(() => undefined);
   void notificationService
     .create({
       userId: user._id,
@@ -189,7 +214,13 @@ export async function getGitHubAuthorizeUrl(input: {
   const nonce = randomUUID();
   const redis = getRedisClient();
   if (redis) {
-    await redis.set(`${OAUTH_STATE_PREFIX}${nonce}`, "1", { ex: 600 }).catch(() => undefined);
+    try {
+      await redis.set(`${OAUTH_STATE_PREFIX}${nonce}`, "1", { ex: 600 });
+    } catch {
+      throw new HttpError(503, "GitHub login is temporarily unavailable. Please retry in a moment.");
+    }
+  } else {
+    storeDevOAuthNonce(nonce);
   }
 
   const statePayload: GitHubStatePayload = {
@@ -234,11 +265,12 @@ export async function handleGitHubOAuthCallback(input: {
   const redis = getRedisClient();
   if (redis) {
     const key = `${OAUTH_STATE_PREFIX}${parsedState.nonce}`;
-    const stored = await redis.get<string>(key).catch(() => null);
-    if (!stored) {
+    const deleted = await redis.del(key).catch(() => 0);
+    if (!deleted) {
       throw new HttpError(400, "This GitHub login session has expired or was already used.");
     }
-    await redis.del(key).catch(() => undefined);
+  } else if (!consumeDevOAuthNonce(parsedState.nonce)) {
+    throw new HttpError(400, "This GitHub login session has expired or was already used.");
   }
 
   const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
@@ -339,16 +371,50 @@ export async function getUserProfile(userId: string) {
   const user = await userRepository.findById(userId);
   if (!user) throw new HttpError(404, "User not found");
   if (!user.username) {
-    const candidate = (user.name || user.email.split("@")[0] || "builder")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 20) || "builder";
-    user.username = candidate;
-    await user.save().catch(() => {});
+    const uniqueHandle = await generateUniqueUsername(user.name, user.email);
+    const updated = await userRepository.updateUsername(userId, uniqueHandle).catch(() => null);
+    if (updated) return updated;
+    return { ...user, username: uniqueHandle };
   }
   return user;
+}
+
+export async function linkGoogleToAccount(userId: string, credential: string) {
+  if (!env.GOOGLE_CLIENT_ID) {
+    throw new HttpError(503, "Google sign-in is not configured on the server.");
+  }
+  let ticket;
+  try {
+    ticket = await googleClient.verifyIdToken({ idToken: credential, audience: env.GOOGLE_CLIENT_ID });
+  } catch {
+    throw new HttpError(401, "Google verification failed");
+  }
+  const payload = ticket.getPayload();
+  if (!payload?.sub || payload.email_verified !== true) {
+    throw new HttpError(401, "A verified Google account is required");
+  }
+  const result = await userRepository.linkGoogleAccount(userId, {
+    googleId: payload.sub,
+    avatar: payload.picture,
+  });
+  if (result.conflict) {
+    throw new HttpError(409, "That Google account is already linked to another BuildScape account.");
+  }
+  if (!result.user) throw new HttpError(404, "User not found");
+  return result.user;
+}
+
+export async function unlinkProviderFromAccount(userId: string, provider: "google" | "github") {
+  const result = await userRepository.unlinkProvider(userId, provider);
+  if (result.status === "not_found") throw new HttpError(404, "User not found");
+  if (result.status === "not_linked") {
+    throw new HttpError(400, `Your account is not linked to ${provider === "google" ? "Google" : "GitHub"}.`);
+  }
+  if (result.status === "last_provider") {
+    throw new HttpError(400, "Keep at least one sign-in method connected so you don't lose access.");
+  }
+  if (!result.user) throw new HttpError(500, "Could not update sign-in methods");
+  return result.user;
 }
 
 export async function updateUsername(userId: string, requestedUsername: unknown) {
@@ -410,20 +476,35 @@ export async function updateUserProfile(
     cleanData.location = data.location.trim().slice(0, 100);
   }
 
+  const sanitizeSocialUrl = (raw: string, label: string): string => {
+    const trimmed = raw.trim().slice(0, 200);
+    if (!trimmed) return "";
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new HttpError(400, `${label} must be a valid URL starting with https:// or http://`);
+    }
+    if (!["https:", "http:"].includes(parsed.protocol)) {
+      throw new HttpError(400, `${label} must start with https:// or http://`);
+    }
+    return parsed.toString().slice(0, 200);
+  };
+
   if (typeof data.githubUrl === "string") {
-    cleanData.githubUrl = data.githubUrl.trim().slice(0, 200);
+    cleanData.githubUrl = sanitizeSocialUrl(data.githubUrl, "GitHub URL");
   }
 
   if (typeof data.twitterUrl === "string") {
-    cleanData.twitterUrl = data.twitterUrl.trim().slice(0, 200);
+    cleanData.twitterUrl = sanitizeSocialUrl(data.twitterUrl, "X / Twitter URL");
   }
 
   if (typeof data.portfolioUrl === "string") {
-    cleanData.portfolioUrl = data.portfolioUrl.trim().slice(0, 200);
+    cleanData.portfolioUrl = sanitizeSocialUrl(data.portfolioUrl, "Portfolio URL");
   }
 
   if (typeof data.linkedinUrl === "string") {
-    cleanData.linkedinUrl = data.linkedinUrl.trim().slice(0, 200);
+    cleanData.linkedinUrl = sanitizeSocialUrl(data.linkedinUrl, "LinkedIn URL");
   }
 
   if (Array.isArray(data.skills)) {
@@ -519,68 +600,69 @@ export async function deleteUserAccount(userId: string, confirmation: unknown): 
 
   await sessionService.revokeAllUserSessions(userId);
 
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(async () => {
-      const userDiscussions = await Discussion.find({ author: uid }).select("_id").session(session).lean();
-      const userDiscussionIds = userDiscussions.map((d) => d._id);
+  await runWithOptionalTransaction(async (session) => {
+    const sessionOpts = session ? { session } : {};
+    const userDiscussions = await Discussion.find({ author: uid }).select("_id").session(session ?? null).lean();
+    const userDiscussionIds = userDiscussions.map((d) => d._id);
 
-      if (userDiscussionIds.length > 0) {
-        await DiscussionComment.deleteMany({ discussionId: { $in: userDiscussionIds } }, { session });
-        await Discussion.deleteMany({ _id: { $in: userDiscussionIds } }, { session });
+    if (userDiscussionIds.length > 0) {
+      await DiscussionComment.deleteMany({ discussionId: { $in: userDiscussionIds } }, sessionOpts);
+      await Discussion.deleteMany({ _id: { $in: userDiscussionIds } }, sessionOpts);
+    }
+
+    // Clean up comments made by this user on other discussions.
+    const userComments = await DiscussionComment.find({ author: uid })
+      .select("_id discussionId isAcceptedSolution")
+      .session(session ?? null)
+      .lean();
+
+    if (userComments.length > 0) {
+      const replyDecrementMap = new Map<string, number>();
+      const acceptedCommentIds: Types.ObjectId[] = [];
+      for (const comment of userComments) {
+        const did = comment.discussionId.toString();
+        replyDecrementMap.set(did, (replyDecrementMap.get(did) ?? 0) + 1);
+        if (comment.isAcceptedSolution) acceptedCommentIds.push(comment._id);
       }
 
-      // Clean up comments made by this user on other discussions.
-      const userComments = await DiscussionComment.find({ author: uid })
-        .select("_id discussionId isAcceptedSolution")
-        .session(session)
-        .lean();
-
-      if (userComments.length > 0) {
-        const replyDecrementMap = new Map<string, number>();
-        const acceptedCommentIds: Types.ObjectId[] = [];
-        for (const comment of userComments) {
-          const did = comment.discussionId.toString();
-          replyDecrementMap.set(did, (replyDecrementMap.get(did) ?? 0) + 1);
-          if (comment.isAcceptedSolution) acceptedCommentIds.push(comment._id);
-        }
-
-        for (const [did, dec] of replyDecrementMap.entries()) {
-          await Discussion.updateOne(
-            { _id: new Types.ObjectId(did) },
-            { $inc: { replyCount: -dec } },
-            { session }
-          );
-        }
-        if (acceptedCommentIds.length > 0) {
-          await Discussion.updateMany(
-            { acceptedCommentId: { $in: acceptedCommentIds } },
-            { $set: { isResolved: false }, $unset: { acceptedCommentId: 1 } },
-            { session }
-          );
-        }
-
-        await DiscussionComment.deleteMany({ author: uid }, { session });
+      for (const [did, dec] of replyDecrementMap.entries()) {
+        await Discussion.updateOne(
+          { _id: new Types.ObjectId(did) },
+          { $inc: { replyCount: -dec } },
+          sessionOpts
+        );
+      }
+      if (acceptedCommentIds.length > 0) {
+        await Discussion.updateMany(
+          { acceptedCommentId: { $in: acceptedCommentIds } },
+          { $set: { isResolved: false }, $unset: { acceptedCommentId: 1 } },
+          sessionOpts
+        );
       }
 
-      // Remove user's upvotes on remaining discussions & comments.
-      await Promise.all([
-        Discussion.updateMany({ upvotes: uid }, { $pull: { upvotes: uid }, $inc: { upvoteCount: -1 } }, { session }),
-        DiscussionComment.updateMany({ upvotes: uid }, { $pull: { upvotes: uid }, $inc: { upvoteCount: -1 } }, { session }),
-        UserProjectEnrollment.deleteMany({ userId: uid }, { session }),
-        UserTaskProgress.deleteMany({ userId: uid }, { session }),
-        UserMilestoneTaskProgress.deleteMany({ userId: uid }, { session }),
-        UserPhaseNote.deleteMany({ userId: uid }, { session }),
-        CurriculumIssue.deleteMany({ userId: uid }, { session }),
-        Review.deleteMany({ userId: uid }, { session }),
-        Notification.deleteMany({ userId: uid }, { session }),
-        UserSession.deleteMany({ userId: uid }, { session }),
-        User.deleteOne({ _id: uid }, { session }),
-      ]);
-    });
-  } finally {
-    await session.endSession();
-  }
+      await DiscussionComment.deleteMany({ author: uid }, sessionOpts);
+    }
 
-  await Promise.all([invalidateReviewsCache(), invalidateProjectCountsCache()]);
+    // Remove user's upvotes on remaining discussions & comments.
+    await Promise.all([
+      Discussion.updateMany({ upvotes: uid }, { $pull: { upvotes: uid }, $inc: { upvoteCount: -1 } }, sessionOpts),
+      DiscussionComment.updateMany({ upvotes: uid }, { $pull: { upvotes: uid }, $inc: { upvoteCount: -1 } }, sessionOpts),
+      UserProjectEnrollment.deleteMany({ userId: uid }, sessionOpts),
+      UserTaskProgress.deleteMany({ userId: uid }, sessionOpts),
+      UserMilestoneTaskProgress.deleteMany({ userId: uid }, sessionOpts),
+      UserPhaseNote.deleteMany({ userId: uid }, sessionOpts),
+      CurriculumIssue.deleteMany({ userId: uid }, sessionOpts),
+      Review.deleteMany({ userId: uid }, sessionOpts),
+      Notification.deleteMany({ userId: uid }, sessionOpts),
+      UserSession.deleteMany({ userId: uid }, sessionOpts),
+      User.deleteOne({ _id: uid }, sessionOpts),
+    ]);
+  });
+
+  await Promise.all([
+    invalidateReviewsCache(),
+    invalidateProjectCountsCache(),
+    invalidateStatsCache(),
+    clearAllUserAssistantHistory(userId),
+  ]);
 }

@@ -1,5 +1,3 @@
-"use client";
-
 import { TechIcon } from "@/components/TechBadge";
 
 const SKILLS = [
@@ -15,9 +13,6 @@ const SKILLS = [
 ];
 
 export function SkillsMarquee() {
-  // Double list to create seamless infinite scroll loop
-  const duplicated = [...SKILLS, ...SKILLS];
-
   return (
     <div className="relative w-full border-b border-white/[0.06] py-5 overflow-hidden select-none">
       {/* Gradient fade masks on left and right edges */}
@@ -26,10 +21,20 @@ export function SkillsMarquee() {
 
       <div className="flex items-center">
         <div className="animate-marquee flex items-center gap-20 sm:gap-28 px-6">
-          {duplicated.map((item, idx) => (
+          {SKILLS.map((item) => (
             <div
-              key={`${item.name}-${idx}`}
-              className="group flex items-center gap-3 text-xs font-mono text-neutral-400 transition-all hover:text-white cursor-pointer py-1"
+              key={item.name}
+              className="group flex items-center gap-3 text-xs font-mono text-neutral-400 transition-all hover:text-white py-1"
+            >
+              <TechIcon name={item.name} className="h-4 w-4 shrink-0 transition-transform group-hover:scale-115 opacity-80 group-hover:opacity-100" />
+              <span className="tracking-tight whitespace-nowrap font-medium">{item.label}</span>
+            </div>
+          ))}
+          {SKILLS.map((item) => (
+            <div
+              key={`dup-${item.name}`}
+              aria-hidden="true"
+              className="group flex items-center gap-3 text-xs font-mono text-neutral-400 transition-all hover:text-white py-1"
             >
               <TechIcon name={item.name} className="h-4 w-4 shrink-0 transition-transform group-hover:scale-115 opacity-80 group-hover:opacity-100" />
               <span className="tracking-tight whitespace-nowrap font-medium">{item.label}</span>

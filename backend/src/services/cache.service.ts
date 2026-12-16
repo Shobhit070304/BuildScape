@@ -6,8 +6,8 @@ const L1_MAX_ENTRIES = 500;
 
 const PROJECT_LIST_KEY = "buildscape:v1:projects:list";
 const PROJECT_COUNTS_KEY = "buildscape:v1:projects:counts";
-const REVIEWS_GLOBAL_KEY = "buildscape:v1:reviews:global";
-const STATS_PUBLIC_KEY = "buildscape:v1:stats:public";
+const REVIEWS_GLOBAL_KEY = "buildscape:v2:reviews:global";
+const STATS_PUBLIC_KEY = "buildscape:v2:stats:public";
 const projectDetailKey = (slug: string) => `buildscape:v1:projects:slug:${slug}`;
 const projectMetaKey = (slug: string) => `buildscape:v1:projects:meta:${slug}`;
 
@@ -18,6 +18,8 @@ interface L1Entry {
 
 // Short-lived in-process L1 cache to avoid repeated Upstash REST RTTs on hot reads.
 const l1Cache = new Map<string, L1Entry>();
+// Singleflight map prevents concurrent misses from dogpiling MongoDB.
+const inFlightLoads = new Map<string, Promise<unknown>>();
 
 function getL1<T>(key: string): T | undefined {
   const entry = l1Cache.get(key);
@@ -55,28 +57,40 @@ export async function cacheAside<T>(
   if (l1Hit !== undefined) return l1Hit;
 
   const redis = getRedisClient();
-  if (redis) {
-    try {
-      const cached = await redis.get<T>(key);
-      if (cached !== null && cached !== undefined) {
-        setL1(key, cached, ttlSeconds);
-        return cached;
-      }
-    } catch (error) {
-      console.warn("Upstash cache read failed; loading from MongoDB:", error);
-    }
-  }
+  const existingLoad = inFlightLoads.get(key) as Promise<T> | undefined;
+  if (existingLoad) return existingLoad;
 
-  const value = await load();
-  setL1(key, value, ttlSeconds);
-  if (redis) {
-    try {
-      await redis.set(key, value, { ex: ttlSeconds });
-    } catch (error) {
-      console.warn("Upstash cache write failed:", error);
+  const pendingLoad = (async (): Promise<T> => {
+    if (redis) {
+      try {
+        const cached = await redis.get<T>(key);
+        if (cached !== null && cached !== undefined) {
+          setL1(key, cached, ttlSeconds);
+          return cached;
+        }
+      } catch (error) {
+        console.warn("Upstash cache read failed; loading from MongoDB:", error);
+      }
     }
+
+    const value = await load();
+    setL1(key, value, ttlSeconds);
+    if (redis) {
+      try {
+        await redis.set(key, value, { ex: ttlSeconds });
+      } catch (error) {
+        console.warn("Upstash cache write failed:", error);
+      }
+    }
+    return value;
+  })();
+
+  inFlightLoads.set(key, pendingLoad);
+  try {
+    return await pendingLoad;
+  } finally {
+    inFlightLoads.delete(key);
   }
-  return value;
 }
 
 export async function invalidateProjectCache(...slugs: string[]): Promise<void> {
@@ -103,7 +117,7 @@ export async function invalidateProjectCountsCache(): Promise<void> {
   const redis = getRedisClient();
   if (!redis) return;
   try {
-    await redis.del(PROJECT_COUNTS_KEY, STATS_PUBLIC_KEY);
+    await redis.del(PROJECT_COUNTS_KEY, PROJECT_LIST_KEY, STATS_PUBLIC_KEY);
   } catch (error) {
     console.warn("Upstash project counts cache invalidation failed:", error);
   }
@@ -136,14 +150,6 @@ export const projectCacheKeys = {
   counts: PROJECT_COUNTS_KEY,
   detail: projectDetailKey,
   meta: projectMetaKey,
-};
-
-export const reviewsCacheKeys = {
-  global: REVIEWS_GLOBAL_KEY,
-};
-
-export const statsCacheKeys = {
-  public: STATS_PUBLIC_KEY,
 };
 
 export const cacheKeys = {

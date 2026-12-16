@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "check": "npm run lint",
     "seed": "ts-node-dev --transpile-only src/scripts/seed.ts",
-    "cleanup:demo-data": "ts-node-dev --transpile-only src/scripts/cleanupDemoData.ts",
+    "seed:sync": "ts-node-dev --transpile-only src/scripts/seed.ts -- --sync",
     "migrate:difficulties": "ts-node-dev --transpile-only src/scripts/migrateDifficulties.ts"
   },
   "keywords": [],

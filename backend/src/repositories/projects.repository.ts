@@ -6,20 +6,22 @@ import { HttpError } from "../services/httpError";
 export const projectRepository = {
   list: () => Project.find().select("-phases.content").sort({ createdAt: -1 }).lean(),
   findBySlug: (slug: string) => Project.findOne({ slug }).lean(),
-  findPhasesBySlug: (slug: string) => Project.findOne({ slug }, { phases: 1 }).lean(),
   findMetadataBySlug: (slug: string) =>
     Project.findOne({ slug })
-      .select("_id slug title phases.id phases.title phases.tasks.id")
+      .select("_id slug title deliverable phases.id phases.orderIndex phases.title phases.tasks.id")
       .lean(),
-  create: (values: Partial<IProject>) => Project.create(values),
+  create: async (values: Partial<IProject>) => {
+    const doc = await Project.create(values);
+    return doc.toObject();
+  },
   updateBySlug: async (slug: string, values: Partial<IProject>) => {
     const project = await Project.findOneAndUpdate({ slug }, { $set: values }, {
       returnDocument: "after",
       runValidators: true,
-    });
+    }).lean();
     if (!project) throw new HttpError(404, "Project not found");
     return project;
   },
   deleteBySlug: (slug: string, session?: ClientSession) =>
-    Project.findOneAndDelete({ slug }, { session }),
+    Project.findOneAndDelete({ slug }, { session }).lean(),
 };

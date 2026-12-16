@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { SITE_CONFIG } from "@/lib/site";
 
 const NAV = [
   { label: "Projects", href: "/projects" },
   { label: "Blog", href: "/blog" },
-  { label: "Changelog", href: "/changelog" },
   { label: "Support", href: "/contact" },
   { label: "Privacy", href: "/privacy" },
   { label: "Terms", href: "/terms" },
@@ -37,10 +37,10 @@ export function FooterSection() {
           <span>
             Help &amp; support:{" "}
             <a
-              href="mailto:sharmashobhit1000@gmail.com"
+              href={`mailto:${SITE_CONFIG.supportEmail}`}
               className="font-mono text-neutral-300 underline underline-offset-4 hover:text-white"
             >
-              sharmashobhit1000@gmail.com
+              {SITE_CONFIG.supportEmail}
             </a>
           </span>
         </div>

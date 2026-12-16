@@ -1,21 +1,10 @@
-"use client";
-
-import { useState, useMemo } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, Calendar } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { getAllBlogPosts } from "@/lib/blog";
 
-const CATEGORIES = ["All", "Engineering", "Product", "Founder Log"] as const;
-
 export default function BlogPage() {
-  const [selectedCategory, setSelectedCategory] = useState<string>("All");
-  const posts = useMemo(() => getAllBlogPosts(), []);
-
-  const filteredPosts = useMemo(() => {
-    if (selectedCategory === "All") return posts;
-    return posts.filter((p) => p.category === selectedCategory);
-  }, [posts, selectedCategory]);
+  const posts = getAllBlogPosts();
 
   return (
     <>
@@ -37,61 +26,35 @@ export default function BlogPage() {
 
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 relative">
           {/* Editorial Header */}
-          <div className="mb-10">
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 mb-3">
+          <div className="mb-10 border-b border-white/[0.08] pb-6">
+            <div className="flex items-center justify-between pb-3 mb-3">
               <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-indigo-400">
                 THE LOG
               </span>
               <span className="font-mono text-xs text-neutral-500">
-                {posts.length} entries · ed. 2026
+                {posts.length} entries
               </span>
             </div>
             <h1 className="font-sans text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-2">
-              Engineering Notes &amp; Architecture Write-ups
+              Architecture &amp; Usage Guides
             </h1>
             <p className="text-xs sm:text-sm text-neutral-400 max-w-2xl leading-relaxed">
-              Architectural decisions, release retrospectives, and practical insights on building production software without tutorial fluff.
+              How BuildScape is built under the hood and how to get the most out of every project workspace.
             </p>
           </div>
 
-          {/* Sleek Category Filter Pills (Boxless inline tags) */}
-          <div className="mb-10 flex items-center gap-2 flex-wrap border-b border-white/[0.06] pb-4">
-            {CATEGORIES.map((cat) => {
-              const isSelected = selectedCategory === cat;
-              return (
-                <button
-                  type="button"
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-full px-3.5 py-1 text-xs font-semibold cursor-pointer transition-all ${
-                    isSelected
-                      ? "bg-white text-black shadow-xs font-bold"
-                      : "text-neutral-400 hover:text-white hover:bg-white/[0.04]"
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Clean, Boxless Editorial Article Stream (No outer box / border / card bg) */}
+          {/* Clean, Boxless Editorial Article Stream */}
           <div className="divide-y divide-white/[0.06]">
-            {filteredPosts.map((post) => (
+            {posts.map((post) => (
               <Link
                 key={post.id}
                 href={`/blog/${post.slug}`}
                 className="group block py-8 transition-colors"
               >
                 <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-2.5">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs font-bold text-neutral-500">
-                      {post.number}
-                    </span>
-                    <span className="rounded bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-300 uppercase tracking-wider">
-                      {post.category}
-                    </span>
-                  </div>
+                  <span className="font-mono text-xs font-bold text-neutral-500">
+                    Entry {post.number}
+                  </span>
 
                   <div className="flex items-center gap-3 font-mono text-[11px] text-neutral-500">
                     <span className="flex items-center gap-1">

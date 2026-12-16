@@ -66,6 +66,9 @@ export function validateEnv(): void {
     if (missingAiServices.length) {
       throw new Error(`Missing production service variable(s): ${missingAiServices.join(", ")}`);
     }
+    if (!env.RESEND_API_KEY) {
+      console.warn("⚠️ RESEND_API_KEY is missing in production; transactional and support emails will be skipped.");
+    }
   }
   if (!Number.isInteger(env.PORT) || env.PORT < 1 || env.PORT > 65535) {
     throw new Error("PORT must be an integer between 1 and 65535");

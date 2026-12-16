@@ -9,6 +9,7 @@ import {
   clearProgress,
   setCurrentPhase,
   getPhaseNote,
+  exportProjectNotes,
   savePhaseNote,
   reportPhaseIssue,
   getMyIssues,
@@ -54,6 +55,7 @@ router.post("/:slug/save", authenticate, interactionWriteLimiter, toggleSaveProj
 router.post("/:slug/phases/:phaseId/complete", authenticate, interactionWriteLimiter, completePhase);
 router.delete("/:slug/phases/:phaseId/complete", authenticate, interactionWriteLimiter, uncompletePhase);
 router.post("/:slug/phases/:phaseId/tasks/:taskId/toggle", authenticate, interactionWriteLimiter, toggleTaskProgress);
+router.get("/:slug/notes/export", authenticate, exportProjectNotes);
 router.get("/:slug/phases/:phaseId/note", authenticate, getPhaseNote);
 router.put("/:slug/phases/:phaseId/note", authenticate, interactionWriteLimiter, savePhaseNote);
 router.post("/:slug/phases/:phaseId/issues", authenticate, contentWriteLimiter, reportPhaseIssue);

@@ -111,22 +111,25 @@ export function PaperBurstCelebration() {
 
     let rafId = 0;
     const startTime = performance.now();
+    let prevTime = startTime;
 
     const frame = (now: number) => {
       const elapsed = now - startTime;
+      const dtScale = Math.min(2.5, Math.max(0.25, (now - prevTime) / (1000 / 60)));
+      prevTime = now;
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
       let alive = false;
       for (const p of pieces) {
-        p.vy += 0.22; // gravity
-        p.vx *= 0.99; // air drag
-        p.x += p.vx;
-        p.y += p.vy;
-        p.rotation += p.vRot;
-        p.tilt += p.vTilt;
+        p.vy += 0.22 * dtScale; // gravity normalized to 60fps
+        p.vx *= Math.pow(0.99, dtScale); // air drag
+        p.x += p.vx * dtScale;
+        p.y += p.vy * dtScale;
+        p.rotation += p.vRot * dtScale;
+        p.tilt += p.vTilt * dtScale;
 
         if (elapsed > 2400) {
-          p.opacity = Math.max(0, p.opacity - 0.025);
+          p.opacity = Math.max(0, p.opacity - 0.025 * dtScale);
         }
 
         if (p.opacity > 0.01 && p.y < window.innerHeight + 40) {

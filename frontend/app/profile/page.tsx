@@ -19,6 +19,7 @@ import {
   Bookmark,
   Pencil,
   Shield,
+  Download,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { ActivityHeatmap } from "@/components/ActivityHeatmap";
@@ -33,6 +34,7 @@ import {
   type CurriculumIssueStatus,
 } from "@/lib/api";
 import { TechIcon } from "@/components/TechBadge";
+import { downloadProjectNotesMarkdown } from "@/lib/phaseUtils";
 
 const GoogleSignInButton = dynamic(
   () => import("@/components/GoogleSignInButton").then((m) => m.GoogleSignInButton),
@@ -82,6 +84,15 @@ export default function ProfilePage() {
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("tab") === "account") {
+        queueMicrotask(() => setShowSecurityModal(true));
+      }
+    }
+  }, []);
+
   // Profile Edit fields
   const [usernameDraft, setUsernameDraft] = useState("");
   const [usernameError, setUsernameError] = useState<string | null>(null);
@@ -91,6 +102,7 @@ export default function ProfilePage() {
   const [githubDraft, setGithubDraft] = useState("");
   const [twitterDraft, setTwitterDraft] = useState("");
   const [portfolioDraft, setPortfolioDraft] = useState("");
+  const [linkedinDraft, setLinkedinDraft] = useState("");
   const [skillsList, setSkillsList] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
@@ -105,6 +117,7 @@ export default function ProfilePage() {
       setGithubDraft(user.githubUrl || "");
       setTwitterDraft(user.twitterUrl || "");
       setPortfolioDraft(user.portfolioUrl || "");
+      setLinkedinDraft(user.linkedinUrl || "");
       setSkillsList(user.skills || []);
     }
   }, [user]);
@@ -167,9 +180,10 @@ export default function ProfilePage() {
         name: nameDraft.trim(),
         bio: bioDraft.trim(),
         location: locationDraft.trim(),
-        githubUrl: githubDraft.trim() || undefined,
-        twitterUrl: twitterDraft.trim() || undefined,
-        portfolioUrl: portfolioDraft.trim() || undefined,
+        githubUrl: githubDraft.trim(),
+        twitterUrl: twitterDraft.trim(),
+        portfolioUrl: portfolioDraft.trim(),
+        linkedinUrl: linkedinDraft.trim(),
         skills: skillsList,
       });
       setShowEditModal(false);
@@ -190,11 +204,38 @@ export default function ProfilePage() {
     }
   };
 
+  const [exportingSlug, setExportingSlug] = useState<string | null>(null);
+  const [notesExportNotice, setNotesExportNotice] = useState<string | null>(null);
+
   const completedProjectsCount = enrollments.filter(
     (item) => Boolean(item.completedAt) || item.completedCount >= (item.totalPhases || 5)
   ).length;
 
   const totalCompletedPhases = enrollments.reduce((acc, curr) => acc + curr.completedCount, 0);
+
+  const activeResumeBuild = enrollments.find(
+    (item) => !item.completedAt && item.completedCount < (item.totalPhases || 1)
+  );
+
+  const handleExportProjectNotes = async (slug: string, title: string) => {
+    setExportingSlug(slug);
+    setNotesExportNotice(null);
+    try {
+      const data = await api.exportProjectNotes(slug);
+      if (data.notes.length === 0) {
+        setNotesExportNotice(`No saved notes found for ${title} yet.`);
+        return;
+      }
+      downloadProjectNotesMarkdown(data);
+      setNotesExportNotice(
+        `Exported ${data.notes.length} phase note${data.notes.length === 1 ? "" : "s"} for ${title}.`
+      );
+    } catch (err) {
+      setNotesExportNotice(err instanceof Error ? err.message : "Could not export notes.");
+    } finally {
+      setExportingSlug(null);
+    }
+  };
 
   const joinedMonthYear = user?.createdAt
     ? new Date(user.createdAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })
@@ -294,8 +335,7 @@ export default function ProfilePage() {
                       </button>
                     </div>
                     <p className="font-mono text-xs text-neutral-400 mt-0.5">
-                      @{user.username} · {user.email} ·{" "}
-                      <span className="text-neutral-300">FREE</span> · joined {joinedMonthYear}
+                      @{user.username} · {user.email} · joined {joinedMonthYear}
                     </p>
                     {user.location && (
                       <p className="text-xs text-neutral-400 mt-1">📍 {user.location}</p>
@@ -317,6 +357,36 @@ export default function ProfilePage() {
                     )}
                   </div>
                 </div>
+
+                {/* Where Did I Leave Off Resume Banner */}
+                {activeResumeBuild && (() => {
+                  const totalPhases = activeResumeBuild.totalPhases || 1;
+                  const phaseNum = Math.min(activeResumeBuild.currentPhaseIndex + 1, totalPhases);
+                  const pct = Math.min(100, Math.round((activeResumeBuild.completedCount / totalPhases) * 100));
+                  return (
+                    <Link
+                      href={`/projects/${activeResumeBuild.project.slug}/workspace`}
+                      className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-indigo-500/25 bg-[#0A0A0E] p-4 transition-all hover:border-indigo-400/50 hover:bg-surface-card"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-indigo-400">
+                          CONTINUE BUILDING
+                        </span>
+                        <h2 className="mt-0.5 font-sans text-sm font-bold text-white truncate">
+                          {activeResumeBuild.project.title}
+                        </h2>
+                        <p className="font-mono text-xs text-neutral-400 mt-0.5 truncate">
+                          Phase {phaseNum} of {totalPhases}
+                          {activeResumeBuild.currentPhaseTitle ? `: ${activeResumeBuild.currentPhaseTitle}` : ""} · {pct}% complete
+                        </p>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1.5 self-start sm:self-center rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-black group-hover:bg-neutral-200 transition-colors">
+                        <span>Resume</span>
+                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </Link>
+                  );
+                })()}
 
                 {/* Minimal High-Impact Stats Bar (3 Big Numbers matching screenshot) */}
                 <div className="flex items-center gap-12 sm:gap-16 pt-2">
@@ -343,7 +413,7 @@ export default function ProfilePage() {
                       {String(totalCompletedPhases).padStart(2, "0")}
                     </div>
                     <div className="font-mono text-[10px] tracking-widest text-neutral-500 uppercase mt-1">
-                      TASKS
+                      PHASES
                     </div>
                   </div>
                 </div>
@@ -360,9 +430,15 @@ export default function ProfilePage() {
                       RECENT ACTIVITY
                     </span>
                     <span className="font-mono text-xs text-neutral-500">
-                      {enrollments.length} of your last
+                      {enrollments.length} tracked
                     </span>
                   </div>
+
+                  {notesExportNotice && (
+                    <p className="mb-3 rounded-lg border border-white/10 bg-[#0A0A0E] px-3 py-2 font-mono text-[11px] text-neutral-300">
+                      {notesExportNotice}
+                    </p>
+                  )}
 
                   {loadingEnrollments ? (
                     <div className="flex h-28 items-center justify-center">
@@ -408,12 +484,39 @@ export default function ProfilePage() {
                                   )}
                                 </div>
                                 <p className="font-mono text-[11px] text-neutral-400 mt-0.5 truncate">
-                                  {item.project.track} · {item.project.difficulty} · started 1 month ago
+                                  {item.project.track} · {item.project.difficulty} · started{" "}
+                                  {item.enrolledAt
+                                    ? (() => {
+                                        const days = Math.floor(
+                                          (Date.now() - new Date(item.enrolledAt).getTime()) /
+                                            (1000 * 60 * 60 * 24)
+                                        );
+                                        if (days <= 0) return "today";
+                                        if (days === 1) return "yesterday";
+                                        if (days < 30) return `${days} days ago`;
+                                        return new Date(item.enrolledAt).toLocaleDateString("en-US", {
+                                          month: "short",
+                                          year: "numeric",
+                                        });
+                                      })()
+                                    : "recently"}
                                 </p>
                               </div>
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 ml-3">
+                              <button
+                                type="button"
+                                onClick={() => void handleExportProjectNotes(item.project.slug, item.project.title)}
+                                disabled={exportingSlug === item.project.slug}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-mono text-neutral-300 hover:border-white/25 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                                title="Export all saved notes for this project (.md)"
+                              >
+                                <Download className="h-3 w-3" />
+                                <span className="hidden sm:inline">
+                                  {exportingSlug === item.project.slug ? "Exporting…" : "Export Notes"}
+                                </span>
+                              </button>
                               <Link
                                 href={`/projects/${item.project.slug}/workspace`}
                                 className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 group-hover:text-white transition-colors cursor-pointer"
@@ -567,8 +670,10 @@ export default function ProfilePage() {
                   </span>
 
                   <div className="flex items-center justify-between pt-1">
-                    <span className="text-neutral-400">PLAN</span>
-                    <span className="text-white font-medium">Free</span>
+                    <span className="text-neutral-400">ROLE</span>
+                    <span className="text-white font-medium uppercase">
+                      {user.role === "admin" ? "Admin" : "Member"}
+                    </span>
                   </div>
 
                   <div className="flex items-center justify-between border-t border-white/6 pt-2">
@@ -677,8 +782,8 @@ export default function ProfilePage() {
 
         {/* ── MODAL: Configure Profile & Bio ── */}
         {showEditModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-            <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0A0E] p-6 shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+            <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0A0E] p-6 shadow-2xl max-h-[88vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-3 border-b border-white/8 mb-4">
                 <h3 className="font-sans text-base font-bold text-white">Configure Profile</h3>
                 <button
@@ -727,6 +832,77 @@ export default function ProfilePage() {
                     placeholder="Short bio or headline..."
                     className="w-full rounded-lg border border-white/10 bg-bg p-2.5 text-xs text-white outline-none focus:border-white/30 resize-none"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      Location
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={locationDraft}
+                      onChange={(e) => setLocationDraft(e.target.value)}
+                      placeholder="e.g. Bengaluru, India"
+                      className="w-full rounded-lg border border-white/10 bg-bg px-3 py-1.5 text-xs text-white outline-none focus:border-white/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      Portfolio / Website URL
+                    </label>
+                    <input
+                      type="url"
+                      maxLength={200}
+                      value={portfolioDraft}
+                      onChange={(e) => setPortfolioDraft(e.target.value)}
+                      placeholder="https://yoursite.dev"
+                      className="w-full rounded-lg border border-white/10 bg-bg px-3 py-1.5 text-xs text-white font-mono outline-none focus:border-white/30"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      GitHub URL
+                    </label>
+                    <input
+                      type="url"
+                      maxLength={200}
+                      value={githubDraft}
+                      onChange={(e) => setGithubDraft(e.target.value)}
+                      placeholder="https://github.com/..."
+                      className="w-full rounded-lg border border-white/10 bg-bg px-3 py-1.5 text-xs text-white font-mono outline-none focus:border-white/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      X / Twitter URL
+                    </label>
+                    <input
+                      type="url"
+                      maxLength={200}
+                      value={twitterDraft}
+                      onChange={(e) => setTwitterDraft(e.target.value)}
+                      placeholder="https://x.com/..."
+                      className="w-full rounded-lg border border-white/10 bg-bg px-3 py-1.5 text-xs text-white font-mono outline-none focus:border-white/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      LinkedIn URL
+                    </label>
+                    <input
+                      type="url"
+                      maxLength={200}
+                      value={linkedinDraft}
+                      onChange={(e) => setLinkedinDraft(e.target.value)}
+                      placeholder="https://linkedin.com/in/..."
+                      className="w-full rounded-lg border border-white/10 bg-bg px-3 py-1.5 text-xs text-white font-mono outline-none focus:border-white/30"
+                    />
+                  </div>
                 </div>
 
                 <div>

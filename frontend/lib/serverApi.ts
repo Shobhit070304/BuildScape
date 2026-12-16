@@ -3,24 +3,30 @@ import {
   getApiUrl,
   type ApiProject,
   type DiscussionItem,
-  type GlobalReviewItem,
+  type GlobalReviewsResponse,
   type PublicUserProfile,
   type PublicUserProject,
   type PublicUserStats,
   type UserActivityResponse,
 } from "@/lib/api";
 
-export const fetchGlobalReviewsFromDb = cache(async (): Promise<GlobalReviewItem[]> => {
+export const fetchGlobalReviewsFromDb = cache(async (): Promise<GlobalReviewsResponse> => {
   try {
     const apiUrl = getApiUrl();
     const res = await fetch(`${apiUrl}/api/reviews`, {
       next: { revalidate: 300 },
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { reviews?: GlobalReviewItem[] };
-    return Array.isArray(data.reviews) ? data.reviews : [];
+    if (!res.ok) return { reviews: [], stats: { averageRating: 0, totalReviews: 0 } };
+    const data = (await res.json()) as Partial<GlobalReviewsResponse>;
+    const reviews = Array.isArray(data.reviews) ? data.reviews : [];
+    const totalReviews = data.stats?.totalReviews ?? reviews.length;
+    const averageRating = totalReviews > 0 ? (data.stats?.averageRating ?? 0) : 0;
+    return {
+      reviews,
+      stats: { averageRating, totalReviews },
+    };
   } catch {
-    return [];
+    return { reviews: [], stats: { averageRating: 0, totalReviews: 0 } };
   }
 });
 

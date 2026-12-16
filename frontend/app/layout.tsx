@@ -29,19 +29,19 @@ export const metadata: Metadata = {
     siteName: "BuildScape",
     images: [
       {
-        url: "/icon.svg",
-        width: 1200,
-        height: 630,
+        url: "/apple-touch-icon.png",
+        width: 180,
+        height: 180,
         alt: "BuildScape — Build Real Production Software",
       },
     ],
   },
   twitter: {
-    card: "summary_large_image",
+    card: "summary",
     title: "BuildScape — Build Real Production Software",
     description: SITE_CONFIG.description,
     creator: "@buildscape",
-    images: ["/icon.svg"],
+    images: ["/apple-touch-icon.png"],
   },
   robots: {
     index: true,
@@ -97,11 +97,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <head>
-        <link rel="icon" href="/favicon.ico" sizes="any" />
-        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-        <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        <link rel="shortcut icon" href="/favicon.ico" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: serializeStructuredData(rootJsonLd) }}

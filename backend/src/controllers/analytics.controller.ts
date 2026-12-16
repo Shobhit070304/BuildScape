@@ -1,13 +1,19 @@
 import { asyncHandler } from "../middleware/asyncHandler";
 import { ProductEvent, PRODUCT_EVENT_NAMES } from "../models/ProductEvent";
+import { HttpError } from "../services/httpError";
 
-const allowedEvents = new Set<string>(PRODUCT_EVENT_NAMES);
+// Server-emitted events ("signup", "project_enrolled") cannot be triggered directly by public clients.
+const CLIENT_ALLOWED_EVENTS = new Set<string>([
+  "sample_opened",
+  "sample_task_completed",
+  "sample_tour_completed",
+  "phase_completed",
+]);
 
 export const recordProductEvent = asyncHandler(async (req, res) => {
   const { name, projectSlug } = req.body ?? {};
-  if (typeof name !== "string" || !allowedEvents.has(name)) {
-    res.status(400).json({ error: "Unsupported event" });
-    return;
+  if (typeof name !== "string" || !CLIENT_ALLOWED_EVENTS.has(name)) {
+    throw new HttpError(400, "Unsupported event");
   }
   const safeSlug = typeof projectSlug === "string" && /^[a-z0-9-]{1,120}$/.test(projectSlug)
     ? projectSlug

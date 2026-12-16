@@ -29,23 +29,33 @@ interface TrackViewProps {
 }
 
 export function TrackView({ trackSlug, initialProjects = [] }: TrackViewProps) {
-  const trackMeta = getTrackBySlug(trackSlug)!;
+  const trackMeta = getTrackBySlug(trackSlug);
   const { user } = useAuth();
   const hasInitial = initialProjects.length > 0;
   const [projects, setProjects] = useState<Project[]>(initialProjects);
   const [enrollments, setEnrollments] = useState<EnrolledProjectItem[]>([]);
   const [loading, setLoading] = useState(!hasInitial);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
 
     const projectPromise = hasInitial
       ? Promise.resolve()
-      : api.getProjects().then((data) => {
-          if (!cancelled && data?.projects) {
-            setProjects(data.projects.map(mapApiProject));
-          }
-        });
+      : api
+          .getProjects()
+          .then((data) => {
+            if (!cancelled && data?.projects) {
+              setProjects(data.projects.map(mapApiProject));
+              setLoadError(null);
+            }
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              setLoadError(err instanceof Error ? err.message : "Could not load projects.");
+            }
+          });
 
     const enrollmentPromise = user
       ? api
@@ -55,8 +65,15 @@ export function TrackView({ trackSlug, initialProjects = [] }: TrackViewProps) {
               setEnrollments(data.enrollments);
             }
           })
-          .catch(() => {})
-      : Promise.resolve();
+          .catch(() => {
+            if (!cancelled) setEnrollments([]);
+          })
+      : (() => {
+          queueMicrotask(() => {
+            if (!cancelled) setEnrollments([]);
+          });
+          return Promise.resolve();
+        })();
 
     Promise.all([projectPromise, enrollmentPromise]).finally(() => {
       if (!cancelled) setLoading(false);
@@ -65,32 +82,48 @@ export function TrackView({ trackSlug, initialProjects = [] }: TrackViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [user, hasInitial]);
+  }, [user, hasInitial, reloadNonce]);
 
-  // Filter projects for this track
   const trackProjects = useMemo(() => {
+    if (!trackMeta) return [];
     return projects.filter((p) => isProjectInTrack(p.track, trackMeta.slug));
   }, [projects, trackMeta]);
 
-  // Aggregate track stats
   const totalProjects = trackProjects.length;
   const totalLearners = trackProjects.reduce(
     (acc, p) => acc + (typeof p.learnerCount === "number" ? p.learnerCount : 0),
     0
   );
   const totalPhases = trackProjects.reduce(
-    (acc, p) => acc + (p.phases?.length || 5),
+    (acc, p) => acc + (p.phases?.length ?? 0),
     0
   );
 
-  // User running projects in this track
   const runningProjects = useMemo(() => {
+    if (!trackMeta) return [];
     return enrollments.filter(
       (e) =>
-        e.project.track.toLowerCase() === trackMeta.name.toLowerCase() &&
+        isProjectInTrack(e.project.track, trackMeta.slug) &&
         !e.completedAt
     );
   }, [enrollments, trackMeta]);
+
+  if (!trackMeta) {
+    return (
+      <>
+        <Navbar />
+        <main className="w-full bg-bg min-h-screen text-white flex items-center justify-center p-6">
+          <div className="text-center space-y-3">
+            <h1 className="text-xl font-bold">Track not found</h1>
+            <Link href="/projects" className="inline-flex items-center gap-1.5 text-xs font-mono text-indigo-400 hover:text-indigo-300">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Browse all projects</span>
+            </Link>
+          </div>
+        </main>
+      </>
+    );
+  }
 
   return (
     <>
@@ -159,7 +192,7 @@ export function TrackView({ trackSlug, initialProjects = [] }: TrackViewProps) {
                 <Users className="h-3.5 w-3.5 text-neutral-500" />
                 <span>
                   <strong className="text-white font-semibold">
-                    {totalLearners > 0 ? totalLearners.toLocaleString() : "Real"}
+                    {totalLearners.toLocaleString()}
                   </strong>{" "}
                   Active Builders
                 </span>
@@ -221,38 +254,34 @@ export function TrackView({ trackSlug, initialProjects = [] }: TrackViewProps) {
                   <Loader2 className="h-5 w-5 animate-spin text-neutral-400" />
                 </div>
               ) : (
-                LEVELS.map((level) => {
-                  const levelProjects = trackProjects.filter(
-                    (p) => p.difficulty.toLowerCase() === level.toLowerCase()
-                  );
+                <>
+                  {LEVELS.map((level) => {
+                    const levelProjects = trackProjects.filter(
+                      (p) => p.difficulty.toLowerCase() === level.toLowerCase()
+                    );
+                    if (levelProjects.length === 0) return null;
 
-                  return (
-                    <section key={level} className="space-y-3">
-                      {/* Level Heading */}
-                      <div className="flex items-center justify-between border-b border-white/8 pb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-white tracking-wide">
-                            {level.toUpperCase()}
-                          </span>
-                          <span className="font-mono text-[10px] text-neutral-500">
-                            ({levelProjects.length})
+                    return (
+                      <section key={level} className="space-y-3">
+                        {/* Level Heading */}
+                        <div className="flex items-center justify-between border-b border-white/8 pb-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-white tracking-wide">
+                              {level.toUpperCase()}
+                            </span>
+                            <span className="font-mono text-[10px] text-neutral-500">
+                              ({levelProjects.length})
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] text-neutral-400">
+                            {level === "Beginner"
+                              ? "Core fundamentals & architecture setup"
+                              : level === "Intermediate"
+                              ? "Concurrency, persistence & caching"
+                              : "Distributed scaling & fault tolerance"}
                           </span>
                         </div>
-                        <span className="font-mono text-[10px] text-neutral-400">
-                          {level === "Beginner"
-                            ? "Core fundamentals & architecture setup"
-                            : level === "Intermediate"
-                            ? "Concurrency, persistence & caching"
-                            : "Distributed scaling & fault tolerance"}
-                        </span>
-                      </div>
 
-                      {/* Projects under this level with a small horizontal separator line */}
-                      {levelProjects.length === 0 ? (
-                        <p className="font-mono text-[11px] text-neutral-500 py-2">
-                          Upcoming {level.toLowerCase()} systems in development.
-                        </p>
-                      ) : (
                         <div className="space-y-4">
                           {levelProjects.map((proj, idx) => (
                             <div key={proj.id}>
@@ -263,10 +292,45 @@ export function TrackView({ trackSlug, initialProjects = [] }: TrackViewProps) {
                             </div>
                           ))}
                         </div>
-                      )}
-                    </section>
-                  );
-                })
+                      </section>
+                    );
+                  })}
+
+                  {LEVELS.some(
+                    (level) =>
+                      !trackProjects.some((p) => p.difficulty.toLowerCase() === level.toLowerCase())
+                  ) && (
+                    <div className="rounded-xl border border-white/8 bg-[#0A0A0E] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-neutral-400">
+                      <span>Explore additional system tracks:</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {Object.values(TRACKS_DATA)
+                          .filter((t) => t.slug !== trackSlug)
+                          .map((t) => (
+                            <Link
+                              key={t.slug}
+                              href={`/tracks/${t.slug}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-neutral-200 hover:border-white/25 hover:text-white transition-colors"
+                            >
+                              {t.name}
+                              <ArrowRight className="h-3 w-3" />
+                            </Link>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                  {loadError && (
+                    <div className="rounded-xl border border-rose-500/20 bg-rose-950/15 p-4 flex items-center justify-between gap-3 text-xs text-rose-200">
+                      <span>{loadError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setReloadNonce((n) => n + 1)}
+                        className="rounded-md bg-white px-2.5 py-1 font-semibold text-black hover:bg-neutral-200 cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 

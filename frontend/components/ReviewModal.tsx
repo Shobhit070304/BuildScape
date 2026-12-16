@@ -38,16 +38,21 @@ export function ReviewModal({
     api
       .getMyReview()
       .then((res) => {
-        if (!cancelled && res.review) {
+        if (cancelled) return;
+        if (res.review) {
           setRating(res.review.rating);
           setComment(res.review.comment);
           setHasExistingReview(true);
-        } else if (!cancelled) {
+        } else {
+          setRating(5);
+          setComment("");
           setHasExistingReview(false);
         }
       })
-      .catch(() => {
-        // Not critical if fetch fails
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not load your existing review.");
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingInitial(false);
@@ -57,6 +62,15 @@ export function ReviewModal({
       cancelled = true;
     };
   }, [isOpen, user]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting && !deleting) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, submitting, deleting, onClose]);
 
   if (!isOpen) return null;
 
@@ -106,12 +120,21 @@ export function ReviewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="review-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting && !deleting) onClose();
+      }}
+    >
       <div className="relative w-full max-w-md rounded-2xl border border-white/8 bg-[#0A0A0E] p-6 sm:p-7 shadow-2xl">
         {/* Close Button */}
         <button
           type="button"
           onClick={onClose}
+          aria-label="Close review modal"
           className="absolute top-5 right-5 rounded-lg p-1.5 text-neutral-400 hover:text-white transition-colors cursor-pointer"
         >
           <X className="h-4 w-4" />
@@ -119,7 +142,7 @@ export function ReviewModal({
 
         {/* Modal Header */}
         <div className="mb-5">
-          <h2 className="font-sans text-base font-bold text-white tracking-tight">
+          <h2 id="review-modal-title" className="font-sans text-base font-bold text-white tracking-tight">
             {hasExistingReview ? "Edit Your Review" : "Leave a Review"}
           </h2>
           <p className="font-mono text-xs text-neutral-400 mt-0.5">
@@ -146,6 +169,7 @@ export function ReviewModal({
                     <button
                       key={star}
                       type="button"
+                      aria-label={`Rate ${star} star${star === 1 ? "" : "s"}`}
                       onMouseEnter={() => setHoverRating(star)}
                       onMouseLeave={() => setHoverRating(0)}
                       onClick={() => setRating(star)}
@@ -170,7 +194,7 @@ export function ReviewModal({
             {/* Comment Textarea */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-[11px] font-mono text-neutral-400">
+                <label htmlFor="review-comment-input" className="block text-[11px] font-mono text-neutral-400">
                   COMMENT
                 </label>
                 <span className="text-[10px] font-mono text-neutral-500">
@@ -178,6 +202,7 @@ export function ReviewModal({
                 </span>
               </div>
               <textarea
+                id="review-comment-input"
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder="What did you think of the project builds and experience?"

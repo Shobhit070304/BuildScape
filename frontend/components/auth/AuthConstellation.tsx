@@ -26,84 +26,84 @@ interface NodeItem {
 
 const NODES: NodeItem[] = [
   {
-    id: "docker",
-    name: "Docker Engine",
-    role: "Container Runtime",
-    icon: Server,
-    color: "text-sky-400",
+    id: "golang",
+    name: "Golang",
+    role: "APIs & Worker Pools",
+    icon: Cpu,
+    color: "text-cyan-400",
     x: 50,
     y: 12,
-    metric: "cgroups & namespaces",
+    metric: "Habitly, SnipURL, PulseQueue",
   },
   {
-    id: "redis",
-    name: "Redis Cluster",
-    role: "In-Memory RESP",
-    icon: Zap,
-    color: "text-rose-400",
+    id: "typescript",
+    name: "TypeScript",
+    role: "Full-Stack & Real-Time",
+    icon: Activity,
+    color: "text-violet-400",
     x: 82,
     y: 22,
-    metric: "Caching project data",
+    metric: "SpendWise, WriteSpace, FlowDesk",
   },
   {
     id: "postgres",
     name: "PostgreSQL",
-    role: "Relational Storage",
+    role: "Schemas & pgvector",
     icon: Database,
     color: "text-indigo-400",
     x: 88,
     y: 54,
-    metric: "Project guide topic",
+    metric: "Relational & vector storage",
   },
   {
-    id: "go",
-    name: "Golang Chi",
-    role: "High-Throughput API",
-    icon: Cpu,
-    color: "text-cyan-400",
+    id: "rust",
+    name: "Rust",
+    role: "Systems & Storage",
+    icon: Server,
+    color: "text-amber-400",
     x: 78,
     y: 86,
-    metric: "Go API projects",
+    metric: "LogScope & VaultKV",
   },
   {
-    id: "kafka",
+    id: "nodejs",
     name: "Node.js",
-    role: "Sample API",
+    role: "No-Signup Sample",
     icon: Layers,
-    color: "text-amber-400",
+    color: "text-emerald-400",
     x: 50,
     y: 92,
-    metric: "Try without an account",
+    metric: "Try at /try without an account",
   },
   {
-    id: "fastapi",
-    name: "FastAPI AI",
-    role: "Inference & Embeddings",
+    id: "python",
+    name: "Python & FastAPI",
+    role: "AI & Streaming RAG",
     icon: Terminal,
     color: "text-emerald-400",
     x: 18,
     y: 84,
-    metric: "Flashcard project",
+    metric: "CardForge & DocuMind",
   },
   {
-    id: "nextjs",
-    name: "Next.js Core",
-    role: "Fullstack Architecture",
-    icon: Activity,
-    color: "text-violet-400",
+    id: "redis",
+    name: "Redis",
+    role: "Queues & Pub/Sub",
+    icon: Zap,
+    color: "text-rose-400",
     x: 12,
     y: 54,
-    metric: "Next.js project guide",
+    metric: "Caching & worker state",
   },
   {
-    id: "telemetry",
+    id: "springboot",
     name: "Spring Boot",
-    role: "Job tracker project",
+    role: "Enterprise Java",
     icon: ShieldCheck,
     color: "text-teal-400",
     x: 18,
     y: 22,
-    metric: "Project guide",
+    metric: "JobTrail full-stack guide",
   },
 ];
 
@@ -125,10 +125,10 @@ export function AuthConstellation() {
       {/* Top Header */}
       <div className="relative z-10 text-center lg:text-left">
         <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white font-sans">
-          Select, Build &amp; Integrate.
+          Read, Build &amp; Ship Locally.
         </h2>
         <p className="mt-2 text-xs sm:text-sm text-neutral-400 max-w-md leading-relaxed mx-auto lg:mx-0">
-          Deconstruct real distributed architectures into hands-on implementation phases.
+          Follow structured engineering guides in your own editor, from core fundamentals to production systems.
         </p>
       </div>
 
@@ -261,7 +261,7 @@ export function AuthConstellation() {
 
       {/* Minimal Bottom Tech Stack Line */}
       <div className="relative z-10 flex flex-wrap items-center justify-center lg:justify-start gap-1.5 text-[10px] font-mono text-neutral-400">
-        {["Go", "Docker", "Redis", "Postgres", "Kafka", "Python"].map((tech) => (
+        {["Go", "TypeScript", "Python", "Rust", "Spring Boot", "React"].map((tech) => (
           <span
             key={tech}
             className="rounded-md border border-white/6 bg-white/2 px-2 py-0.5 text-neutral-400"

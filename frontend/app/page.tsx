@@ -18,8 +18,8 @@ import { fetchGlobalReviewsFromDb } from "@/lib/serverApi";
 export const revalidate = 300;
 
 async function ReviewsSectionLoader() {
-  const initialReviews = await fetchGlobalReviewsFromDb();
-  return <ReviewsSection initialReviews={initialReviews} />;
+  const { reviews, stats } = await fetchGlobalReviewsFromDb();
+  return <ReviewsSection initialReviews={reviews} initialStats={stats} />;
 }
 
 export const metadata: Metadata = {

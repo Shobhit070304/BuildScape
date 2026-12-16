@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 
 export interface TechBadgeProps {
   name: string;
@@ -51,25 +51,29 @@ function ReactIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
 }
 
 function NextjsIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  const uid = useId();
+  const maskId = `mask_${uid}`;
+  const paint0Id = `p0_${uid}`;
+  const paint1Id = `p1_${uid}`;
   return (
     <svg className={className} viewBox="0 0 180 180" fill="none">
-      <mask id="mask0_next" maskUnits="userSpaceOnUse" x="0" y="0" width="180" height="180" style={{ maskType: "alpha" }}>
+      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="180" height="180" style={{ maskType: "alpha" }}>
         <circle cx="90" cy="90" r="90" fill="black" />
       </mask>
-      <g mask="url(#mask0_next)">
+      <g mask={`url(#${maskId})`}>
         <circle cx="90" cy="90" r="90" fill="#000000" />
         <path
           d="M149.508 157.52L69.142 54H54V125.97H66.1136V69.3836L139.999 164.845C143.333 162.614 146.509 160.165 149.508 157.52Z"
-          fill="url(#paint0_linear_next)"
+          fill={`url(#${paint0Id})`}
         />
-        <rect x="115" y="54" width="12" height="72" fill="url(#paint1_linear_next)" />
+        <rect x="115" y="54" width="12" height="72" fill={`url(#${paint1Id})`} />
       </g>
       <defs>
-        <linearGradient id="paint0_linear_next" x1="109" y1="116.5" x2="144.5" y2="160.5" gradientUnits="userSpaceOnUse">
+        <linearGradient id={paint0Id} x1="109" y1="116.5" x2="144.5" y2="160.5" gradientUnits="userSpaceOnUse">
           <stop stopColor="white" />
           <stop offset="1" stopColor="white" stopOpacity="0" />
         </linearGradient>
-        <linearGradient id="paint1_linear_next" x1="121" y1="54" x2="120.799" y2="106.875" gradientUnits="userSpaceOnUse">
+        <linearGradient id={paint1Id} x1="121" y1="54" x2="120.799" y2="106.875" gradientUnits="userSpaceOnUse">
           <stop stopColor="white" />
           <stop offset="1" stopColor="white" stopOpacity="0" />
         </linearGradient>
@@ -229,54 +233,42 @@ function DefaultCodeIcon({ className = "h-3.5 w-3.5" }: { className?: string }) 
   );
 }
 
-// Map tech names to their real brand SVGs and styles
-const BRAND_MAP: Record<
-  string,
-  {
-    icon: React.ComponentType<{ className?: string }>;
-    pillClass: string;
-  }
-> = {
-  // Frontend
-  React: { icon: ReactIcon, pillClass: "border-sky-500/30 bg-sky-950/30 text-sky-200" },
-  "React 19": { icon: ReactIcon, pillClass: "border-sky-500/30 bg-sky-950/30 text-sky-200" },
-  "React & Node.js": { icon: ReactIcon, pillClass: "border-sky-500/30 bg-sky-950/30 text-sky-200" },
-  "Next.js": { icon: NextjsIcon, pillClass: "border-slate-700 bg-slate-900/60 text-slate-200" },
-  "Next.js & TypeScript": { icon: NextjsIcon, pillClass: "border-sky-500/30 bg-sky-950/30 text-sky-200" },
-  TypeScript: { icon: TypeScriptIcon, pillClass: "border-blue-500/30 bg-blue-950/30 text-blue-200" },
-  "Tailwind CSS": { icon: TailwindIcon, pillClass: "border-cyan-500/30 bg-cyan-950/30 text-cyan-200" },
-  "Tailwind v4": { icon: TailwindIcon, pillClass: "border-cyan-500/30 bg-cyan-950/30 text-cyan-200" },
-  "Web Development": { icon: WebDevIcon, pillClass: "border-orange-500/30 bg-orange-950/30 text-orange-200" },
-
-  // Backend & Systems
-  Go: { icon: GoIcon, pillClass: "border-cyan-500/30 bg-cyan-950/30 text-cyan-200" },
-  Golang: { icon: GoIcon, pillClass: "border-cyan-500/30 bg-cyan-950/30 text-cyan-200" },
-  Python: { icon: PythonIcon, pillClass: "border-amber-500/30 bg-amber-950/30 text-amber-200" },
-  "Python & FastAPI": { icon: PythonIcon, pillClass: "border-teal-500/30 bg-teal-950/30 text-teal-200" },
-  FastAPI: { icon: FastApiIcon, pillClass: "border-teal-500/30 bg-teal-950/30 text-teal-200" },
-  Rust: { icon: RustIcon, pillClass: "border-orange-500/30 bg-orange-950/30 text-orange-200" },
-  "C++": { icon: CplusplusIcon, pillClass: "border-blue-500/30 bg-blue-950/30 text-blue-200" },
-  "C Language": { icon: CplusplusIcon, pillClass: "border-blue-500/30 bg-blue-950/30 text-blue-200" },
-  Java: { icon: JavaIcon, pillClass: "border-red-500/30 bg-red-950/30 text-red-200" },
-  "Spring Boot": { icon: SpringBootIcon, pillClass: "border-emerald-500/30 bg-emerald-950/30 text-emerald-200" },
-  "Spring Boot 3.5": { icon: SpringBootIcon, pillClass: "border-emerald-500/30 bg-emerald-950/30 text-emerald-200" },
-  "Full-Stack SpringBoot": { icon: SpringBootIcon, pillClass: "border-emerald-500/30 bg-emerald-950/30 text-emerald-200" },
-  "Node.js": { icon: NodeIcon, pillClass: "border-emerald-500/30 bg-emerald-950/30 text-emerald-200" },
-  "Machine Learning": { icon: MachineLearningIcon, pillClass: "border-purple-500/30 bg-purple-950/30 text-purple-200" },
-  AI: { icon: MachineLearningIcon, pillClass: "border-purple-500/30 bg-purple-950/30 text-purple-200" },
-
-  // Infrastructure & Data
-  Docker: { icon: DockerIcon, pillClass: "border-blue-500/30 bg-blue-950/30 text-blue-200" },
-  PostgreSQL: { icon: PostgresIcon, pillClass: "border-indigo-500/30 bg-indigo-950/30 text-indigo-200" },
-  pgx: { icon: PostgresIcon, pillClass: "border-indigo-500/30 bg-indigo-950/30 text-indigo-200" },
-  Redis: { icon: RedisIcon, pillClass: "border-rose-500/30 bg-rose-950/30 text-rose-200" },
+// Map tech names to their real brand SVGs
+const BRAND_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  React: ReactIcon,
+  "React 19": ReactIcon,
+  "React & Node.js": ReactIcon,
+  "Next.js": NextjsIcon,
+  "Next.js & TypeScript": NextjsIcon,
+  TypeScript: TypeScriptIcon,
+  "Tailwind CSS": TailwindIcon,
+  "Tailwind v4": TailwindIcon,
+  "Web Development": WebDevIcon,
+  Go: GoIcon,
+  Golang: GoIcon,
+  Python: PythonIcon,
+  "Python & FastAPI": PythonIcon,
+  FastAPI: FastApiIcon,
+  Rust: RustIcon,
+  "C++": CplusplusIcon,
+  "C Language": CplusplusIcon,
+  Java: JavaIcon,
+  "Spring Boot": SpringBootIcon,
+  "Spring Boot 3.5": SpringBootIcon,
+  "Full-Stack SpringBoot": SpringBootIcon,
+  "Node.js": NodeIcon,
+  "Machine Learning": MachineLearningIcon,
+  AI: MachineLearningIcon,
+  Docker: DockerIcon,
+  PostgreSQL: PostgresIcon,
+  pgx: PostgresIcon,
+  Redis: RedisIcon,
 };
 
 export function TechIcon({ name, className = "h-3.5 w-3.5" }: { name: string; className?: string }) {
-  const match = BRAND_MAP[name];
-  if (match) {
-    const Component = match.icon;
-    return <Component className={className} />;
+  const ExactMatch = BRAND_MAP[name];
+  if (ExactMatch) {
+    return <ExactMatch className={className} />;
   }
   const lower = name.toLowerCase();
   if (lower.includes("python")) return <PythonIcon className={className} />;
@@ -291,32 +283,12 @@ export function TechIcon({ name, className = "h-3.5 w-3.5" }: { name: string; cl
   return <DefaultCodeIcon className={className} />;
 }
 
-export function getTrackOrTechIcon(name: string): React.ComponentType<{ className?: string }> {
-  const match = BRAND_MAP[name];
-  if (match) return match.icon;
-  // fuzzy match
-  const lower = name.toLowerCase();
-  if (lower.includes("python")) return PythonIcon;
-  if (lower.includes("spring") || lower.includes("java")) return SpringBootIcon;
-  if (lower.includes("react")) return ReactIcon;
-  if (lower.includes("go")) return GoIcon;
-  if (lower.includes("rust")) return RustIcon;
-  if (lower.includes("c++") || lower.includes("c lang")) return CplusplusIcon;
-  if (lower.includes("web") || lower.includes("html") || lower.includes("frontend")) return WebDevIcon;
-  if (lower.includes("machine") || lower.includes("ml") || lower.includes("ai")) return MachineLearningIcon;
-  if (lower.includes("node")) return NodeIcon;
-  return DefaultCodeIcon;
-}
-
 export function TechBadge({
   name,
   size = "xs",
   showIcon = true,
   className = "",
 }: TechBadgeProps) {
-  const brand = BRAND_MAP[name];
-  const IconComponent = brand ? brand.icon : DefaultCodeIcon;
-
   const sizeClasses = {
     xs: "px-2 py-0.5 text-[0.68rem] gap-1.5",
     sm: "px-2.5 py-0.5 text-xs gap-1.5",
@@ -333,7 +305,7 @@ export function TechBadge({
     <span
       className={`inline-flex items-center rounded-md border border-white/[0.08] bg-white/[0.04] text-neutral-300 font-mono transition-all hover:border-white/20 hover:text-white shadow-xs ${sizeClasses} ${className}`}
     >
-      {showIcon && <IconComponent className={`shrink-0 ${iconSizes}`} />}
+      {showIcon && <TechIcon name={name} className={`shrink-0 ${iconSizes}`} />}
       <span>{name}</span>
     </span>
   );

@@ -23,9 +23,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: `${project.title} — Workspace`,
       description: project.tagline,
+      robots: { index: false, follow: false },
     };
   } catch {
-    return { title: "Workspace — BuildScape" };
+    return { title: "Workspace — BuildScape", robots: { index: false, follow: false } };
   }
 }
 

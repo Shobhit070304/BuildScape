@@ -19,12 +19,12 @@ const MilestoneTaskProgressSchema = new Schema<IUserMilestoneTaskProgress>(
   { timestamps: false }
 );
 
-// One completion record per user-project-phase-task
+// One completion record per user-project-phase-task (also covers { userId, projectId } prefix queries)
 MilestoneTaskProgressSchema.index(
   { userId: 1, projectId: 1, phaseId: 1, taskId: 1 },
   { unique: true }
 );
-MilestoneTaskProgressSchema.index({ userId: 1, projectId: 1 });
+MilestoneTaskProgressSchema.index({ projectId: 1 });
 
 export const UserMilestoneTaskProgress = mongoose.model<IUserMilestoneTaskProgress>(
   "UserMilestoneTaskProgress",

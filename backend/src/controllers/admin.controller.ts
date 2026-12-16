@@ -1,5 +1,7 @@
+import { Types } from "mongoose";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { feedbackService } from "../services/feedback.service";
+import { sessionService } from "../services/session.service";
 import { User } from "../models/User";
 import { UserProjectEnrollment } from "../models/UserProjectEnrollment";
 import { Project } from "../models/Project";
@@ -53,7 +55,7 @@ export const listUsers = asyncHandler(async (req, res) => {
 
   const [users, total] = await Promise.all([
     User.find(filter)
-      .select("-googleId -__v")
+      .select("-googleId -githubId -tokenValidAfter -__v")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(l)
@@ -99,15 +101,28 @@ export const listUsers = asyncHandler(async (req, res) => {
 
 export const toggleUserRole = asyncHandler(async (req, res) => {
   const userId = Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId;
-  const targetRole = req.body?.role === "admin" ? "admin" : "user";
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new HttpError(400, "Invalid user identifier");
+  }
+
+  const rawRole = req.body?.role;
+  if (rawRole !== "admin" && rawRole !== "user") {
+    throw new HttpError(400, 'Role must be either "admin" or "user"');
+  }
+  if (userId === req.user!.userId && rawRole !== "admin") {
+    throw new HttpError(400, "You cannot remove your own admin role.");
+  }
 
   const user = await User.findByIdAndUpdate(
     userId,
-    { $set: { role: targetRole } },
-    { returnDocument: "after" }
-  ).select("-googleId -__v");
+    { $set: { role: rawRole } },
+    { returnDocument: "after", runValidators: true }
+  )
+    .select("_id name username email avatar role bio location skills createdAt")
+    .lean();
 
   if (!user) throw new HttpError(404, "User not found");
+  await sessionService.revokeAllUserSessions(userId);
   res.json({ success: true, user });
 });
 

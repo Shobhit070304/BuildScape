@@ -1,5 +1,11 @@
 import { asyncHandler } from "../middleware/asyncHandler";
+import { User } from "../models/User";
 import { discussionsService } from "../services/discussions.service";
+
+async function checkIsAdmin(userId: string): Promise<boolean> {
+  const user = await User.findById(userId).select("role").lean();
+  return user?.role === "admin";
+}
 
 function paramToString(val: string | string[] | undefined): string {
   if (Array.isArray(val)) return val[0] || "";
@@ -47,7 +53,7 @@ export const toggleUpvoteDiscussion = asyncHandler(async (req, res) => {
 
 export const deleteDiscussion = asyncHandler(async (req, res) => {
   const userId = req.user!.userId;
-  const isAdmin = req.user!.role === "admin";
+  const isAdmin = await checkIsAdmin(userId);
   const result = await discussionsService.deleteDiscussion(paramToString(req.params.id), userId, isAdmin);
   res.json(result);
 });
@@ -73,7 +79,7 @@ export const toggleUpvoteComment = asyncHandler(async (req, res) => {
 
 export const acceptCommentSolution = asyncHandler(async (req, res) => {
   const userId = req.user!.userId;
-  const isAdmin = req.user!.role === "admin";
+  const isAdmin = await checkIsAdmin(userId);
   const result = await discussionsService.acceptSolution(
     paramToString(req.params.id),
     paramToString(req.params.commentId),
@@ -85,7 +91,7 @@ export const acceptCommentSolution = asyncHandler(async (req, res) => {
 
 export const deleteComment = asyncHandler(async (req, res) => {
   const userId = req.user!.userId;
-  const isAdmin = req.user!.role === "admin";
+  const isAdmin = await checkIsAdmin(userId);
   const result = await discussionsService.deleteComment(paramToString(req.params.commentId), userId, isAdmin);
   res.json(result);
 });

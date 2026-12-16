@@ -30,5 +30,6 @@ const CurriculumIssueSchema = new Schema<ICurriculumIssue>(
 
 CurriculumIssueSchema.index({ status: 1, createdAt: -1 });
 CurriculumIssueSchema.index({ projectId: 1 });
+CurriculumIssueSchema.index({ userId: 1, createdAt: -1 });
 
 export const CurriculumIssue = mongoose.model<ICurriculumIssue>("CurriculumIssue", CurriculumIssueSchema);

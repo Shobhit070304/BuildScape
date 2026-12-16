@@ -22,17 +22,17 @@ declare global {
 }
 
 function extractToken(req: Request): string | null {
-  return (
-    req.cookies?.bs_token ||
-    (req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : null)
-  );
+  const bearer = req.headers.authorization?.startsWith("Bearer ")
+    ? req.headers.authorization.slice(7).trim()
+    : null;
+  return bearer || req.cookies?.bs_token || null;
 }
 
 export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token = extractToken(req);
 
   if (!token) {
-    res.status(401).json({ error: "Authentication required" });
+    res.status(401).json({ success: false, message: "Authentication required" });
     return;
   }
 
@@ -40,13 +40,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     const payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
     const valid = await sessionService.verifySession(payload.jti, payload.userId, payload.iat);
     if (!valid) {
-      res.status(401).json({ error: "Session expired or revoked. Please sign in again." });
+      res.status(401).json({ success: false, message: "Session expired or revoked. Please sign in again." });
       return;
     }
     req.user = payload;
     next();
   } catch {
-    res.status(401).json({ error: "Invalid or expired token" });
+    res.status(401).json({ success: false, message: "Invalid or expired token" });
   }
 }
 

@@ -55,7 +55,7 @@ export const discussionsService = {
     const discussion = await discussionsRepository.findById(id);
     if (!discussion) throw new HttpError(404, "Discussion not found");
 
-    void discussionsRepository.incrementViews(id);
+    void discussionsRepository.incrementViews(id).catch(() => undefined);
 
     const author = discussion.author as unknown as { _id: string; name: string; username?: string; avatar?: string; bio?: string };
     const hasUpvoted = currentUserId
@@ -111,8 +111,8 @@ export const discussionsService = {
       throw new HttpError(400, "Discussion content is required");
     }
     const content = data.content.trim();
-    if (content.length < 10) {
-      throw new HttpError(400, "Content must be at least 10 characters");
+    if (content.length < 10 || content.length > 20_000) {
+      throw new HttpError(400, "Content must be between 10 and 20,000 characters");
     }
 
     const category = (typeof data.category === "string" && ALLOWED_CATEGORIES.includes(data.category as DiscussionCategory))
@@ -127,15 +127,17 @@ export const discussionsService = {
     if (typeof data.projectSlug === "string" && data.projectSlug.trim()) {
       projectSlug = data.projectSlug.trim();
       const project = await Project.findOne({ slug: projectSlug }).select("title phases").lean();
-      if (project) {
-        projectTitle = project.title;
-        if (typeof data.phaseId === "string" && data.phaseId.trim()) {
-          phaseId = data.phaseId.trim();
-          const phase = project.phases?.find((p) => p.id === phaseId);
-          if (phase) {
-            phaseTitle = phase.title;
-          }
+      if (!project) {
+        throw new HttpError(404, "Referenced project not found");
+      }
+      projectTitle = project.title;
+      if (typeof data.phaseId === "string" && data.phaseId.trim()) {
+        phaseId = data.phaseId.trim();
+        const phase = project.phases?.find((p) => p.id === phaseId);
+        if (!phase) {
+          throw new HttpError(404, "Referenced project phase not found");
         }
+        phaseTitle = phase.title;
       }
     }
 
@@ -204,20 +206,25 @@ export const discussionsService = {
       throw new HttpError(400, "Comment content cannot be blank");
     }
     const content = data.content.trim();
-    if (content.length < 2) {
-      throw new HttpError(400, "Comment must be at least 2 characters");
+    if (content.length < 2 || content.length > 10_000) {
+      throw new HttpError(400, "Comment must be between 2 and 10,000 characters");
     }
 
     const parentId = typeof data.parentId === "string" && data.parentId.trim()
       ? data.parentId.trim()
       : undefined;
 
-    const comment = await discussionsRepository.createComment({
+    const created = await discussionsRepository.createComment({
       discussionId,
       authorId: userId,
       content,
       parentId,
     });
+    if (!created) throw new HttpError(404, "Discussion not found");
+    if ("invalidParent" in created) {
+      throw new HttpError(400, "Parent comment not found in this discussion");
+    }
+    const comment = created.comment;
 
     // Notify discussion author (and parent comment author if nested) in the background.
     void (async () => {

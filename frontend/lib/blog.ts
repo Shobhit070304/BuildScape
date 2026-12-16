@@ -6,7 +6,6 @@ export interface BlogPost {
   excerpt: string;
   publishedAt: string;
   readingTime: string;
-  category: "Engineering" | "Product" | "Founder Log";
   author: {
     name: string;
     role: string;
@@ -32,123 +31,124 @@ export interface BlogPost {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
-    id: "post-3",
-    slug: "engineering-update-april-2026",
-    number: "03",
-    title: "How to use a BuildScape project guide",
+    id: "post-1",
+    slug: "buildscape-architecture",
+    number: "01",
+    title: "How BuildScape Works Under the Hood: Full Architecture",
     excerpt:
-      "A short overview of how project guides break a larger build into manageable steps.",
+      "A clear, plain-English walkthrough of BuildScape's Next.js frontend, Express backend, MongoDB data model, Redis cache, and Groq-powered AI tutor.",
     publishedAt: "Apr 5, 2026",
-    readingTime: "3 min read",
-    category: "Engineering",
+    readingTime: "5 min read",
     author: {
       name: "Shobhit Sharma",
-      role: "Lead Architect & Founder",
+      role: "Creator, BuildScape",
     },
     content: {
       lead:
-        "BuildScape provides structured project guides for developers who want a clear next step while building in their own editor.",
+        "BuildScape is intentionally lean: you build the project on your own machine, while our web app handles structured guides, checklists, notes, community threads, and scoped AI help.",
       sections: [
         {
-          heading: "The Flaw of Traditional Coding Tutorials",
+          heading: "1. The Big Picture",
           paragraphs: [
-            "Most online tutorials suffer from the 'tutorial hell' trap: an instructor walks you through code in a pre-configured environment with zero edge cases. As soon as you open a blank editor, dependency drift, missing flags, and architectural confusion stall your momentum.",
-            "BuildScape provides architecture guidance and task checklists. Marking a task complete records your progress; it does not run or inspect your code.",
+            "BuildScape splits into two decoupled apps: a Next.js 16 (React 19 + TypeScript + Tailwind CSS) frontend for fast server-rendered pages and an Express + TypeScript backend API backed by MongoDB and Upstash Redis.",
+            "Unlike browser-sandbox platforms, BuildScape does not execute or host your code. Everything in the guide happens in your own editor and terminal, while the platform stores your place, checklists, notes, and discussions.",
           ],
-          callout: {
-            type: "note",
-            title: "Zero Video Paywalls",
-            text: "The sample project works without an account and saves progress in this browser. Signed-in learners can save progress on full projects.",
+          codeSnippet: {
+            language: "text",
+            code: "Browser (Next.js App Router)\n  ├── Server-rendered pages (/, /projects, /tracks/*, /discussions)\n  └── Authenticated API calls (credentials: include)\n        │\n        ▼\nExpress API (routes -> controllers -> services -> repositories)\n  ├── MongoDB (projects, enrollments, task progress, notes, discussions)\n  ├── Upstash Redis (cache, sessions, rate limits, 7-day AI chat memory)\n  ├── Groq LLM (SSE-streamed task-scoped AI Tutor replies)\n  └── Resend API (transactional & support emails)",
           },
         },
         {
-          heading: "Use each task as a small step",
+          heading: "2. Authentication & Session Security",
           paragraphs: [
-            "Follow the guide in your editor, then run the application and any tests locally. BuildScape does not run tests on your behalf.",
+            "You can sign in with Google or GitHub OAuth—and connect both providers to the same account later from Security & Account. When you sign in, the backend creates a UserSession record in MongoDB, caches the session in Redis, and sets an HttpOnly, SameSite session cookie holding a signed JWT.",
+            "Every session stores its device label and IP address so you can view active logins, revoke a single session, or sign out of all devices at once. Unsafe cookie-based writes also pass through origin-checked CSRF protection.",
           ],
         },
         {
-          heading: "What's Coming Next",
+          heading: "3. MongoDB Data Model",
           paragraphs: [
-            "Try the no-account sample first. Create an account when you are ready to save progress on a full project guide.",
-            "Join the community discussions to share architecture notes, ask questions, and learn alongside fellow builders.",
+            "Curriculum guides live as Project documents containing embedded ordered phases and Task N.M checklists parsed from Markdown files. Learner state stays normalized across separate indexed collections: UserProjectEnrollment (active phase and completion timestamp), UserTaskProgress (completed phases), UserMilestoneTaskProgress (individual task checkboxes), and UserPhaseNote (private Markdown notes per phase).",
+            "Community threads and nested replies live in Discussion and DiscussionComment using atomic upvote updates. Notifications auto-expire after 60 days via a MongoDB TTL index, and lightweight anonymous product events expire after 90 days.",
           ],
+        },
+        {
+          heading: "4. Two-Layer Caching & Rate Limiting (Upstash Redis)",
+          paragraphs: [
+            "Public project lists, project details, enrollment counts, public stats, review summaries, and profile activity heatmaps use a two-tier cache: a short 20-second in-process L1 map in front of a shared Upstash Redis store with singleflight deduplication so concurrent cache misses never pile onto MongoDB.",
+            "When projects, enrollments, signups, or reviews change, the backend invalidates the exact Redis and L1 keys involved. If Redis is temporarily unreachable, catalog reads and session checks fall back cleanly to MongoDB.",
+          ],
+        },
+        {
+          heading: "5. Task-Scoped AI Tutor & Transactional Emails",
+          paragraphs: [
+            "The AI Assistant streams responses over Server-Sent Events (SSE) using Groq. Before streaming, the backend checks project enrollment, enforces a Redis sliding-window rate limit, slices only the relevant task section plus your completion status and recent chat turns (saved for 7 days in Redis), and caches repeated starter prompts for 24 hours.",
+            "Transactional notifications (welcome emails on signup, discussion replies, accepted solutions, resolved curriculum reports, and contact-form messages) are delivered through Resend—while honoring your per-account email notification toggle.",
+          ],
+          callout: {
+            type: "note",
+            title: "Privacy & Control",
+            text: "From Security & Account on your profile, you can export your entire account history as JSON anytime, export all phase notes as Markdown, or permanently delete your account inside a database cleanup flow.",
+          },
         },
       ],
     },
   },
   {
     id: "post-2",
-    slug: "learning-in-your-own-editor",
+    slug: "how-to-use-buildscape-well",
     number: "02",
-    title: "Building locally in your own editor",
+    title: "How to Use BuildScape Well (Without Getting Stuck)",
     excerpt:
-      "Why BuildScape pairs structured phase guides with your own local tools and workflow.",
-    publishedAt: "Mar 29, 2026",
-    readingTime: "2 min read",
-    category: "Product",
+      "A simple, practical workflow for picking the right project, coding locally in your editor, using notes and the AI tutor properly, and actually finishing builds.",
+    publishedAt: "Apr 5, 2026",
+    readingTime: "4 min read",
     author: {
       name: "Shobhit Sharma",
-      role: "Lead Architect & Founder",
+      role: "Creator, BuildScape",
     },
     content: {
       lead:
-        "Writing code on your own machine teaches you the real setup, debugging, and testing workflow you use on the job.",
+        "BuildScape works best when you treat it like an architecture field manual beside your own terminal—not another passive checklist to race through.",
       sections: [
         {
-          heading: "Keep full control of your code",
+          heading: "1. Start With the Free Sample Before Signing Up",
           paragraphs: [
-            "Instead of locking you into a toy browser sandbox, BuildScape guides you through real architecture phases while you write, run, and test code in your own editor.",
+            "If you want to see how the workspace feels first, open /try. It gives you a short, zero-dependency Node.js Bookmark API guide where progress stays right in your browser.",
+            "Once you like the rhythm—reading the phase brief, coding a task on your machine, running the verification command, and ticking it off—sign in with Google or GitHub to save full projects to your account.",
           ],
         },
         {
-          heading: "Self-paced checklists and notes",
+          heading: "2. Pick One Track & Honest Difficulty Level",
           paragraphs: [
-            "Each phase gives you clear checkpoints, private notes, and a scoped AI tutor so you always know what to build next without losing context.",
+            "Browse by language track (Golang, TypeScript, Python, Rust, Spring Boot, or React). Check Prerequisites, What You Will Learn, and the estimated hours on a project overview page before enrolling.",
+            "Beginner builds cover 8 core phases to get solid end-to-end muscle memory. Intermediate builds expand to 11 phases around concurrency, durability, and caching, while Advanced builds go 13 phases deep into distributed consensus, queues, and fault tolerance.",
+          ],
+        },
+        {
+          heading: "3. Build Locally and Verify Before Checking Off Tasks",
+          paragraphs: [
+            "Every phase breaks work into concrete Task N.M steps with diagrams, code architecture choices, and a Try it check. Never tick a checkbox after only reading—write the code in your editor, run your server or tests locally, and confirm it behaves as expected first.",
+            "Checking all tasks in a phase automatically marks that phase complete and updates your Resume banner on your profile and project library so you always pick up at the exact phase where you stopped.",
           ],
           callout: {
             type: "tip",
-            title: "Document your choices",
-            text: "Use the built-in phase notes to capture architectural trade-offs and edge cases as you build.",
+            title: "Workspace Shortcuts",
+            text: "Inside any project workspace, press [ and ] to jump between previous and next phases, n to toggle private Markdown notes, and a to open the AI Tutor.",
           },
         },
-      ],
-    },
-  },
-  {
-    id: "post-1",
-    slug: "one-month-of-buildscape",
-    number: "01",
-    title: "Designing project guides for independent learning",
-    excerpt:
-      "A short overview of how structured project guidance can help learners move from an idea to a working project.",
-    publishedAt: "Mar 16, 2026",
-    readingTime: "3 min read",
-    category: "Founder Log",
-    author: {
-      name: "Shobhit Sharma",
-      role: "Lead Architect & Founder",
-    },
-    content: {
-      lead:
-        "BuildScape focuses on project guides that give learners clear steps while they build in their own editor.",
-      sections: [
         {
-          heading: "Make the next step clear",
+          heading: "4. Use Architecture Decisions, Reflections & the AI Tutor Together",
           paragraphs: [
-            "A useful guide breaks a large goal into clear steps, explains why each step matters, and lets the learner choose how to implement it.",
+            "At the top of a phase, expand Architecture Decisions in This Phase to review why specific tradeoffs (locks, timeouts, indexes, queues) were chosen over alternatives.",
+            "When you hit an error, open the AI Assistant (a), pick the exact task you are working on, and use Paste error / snippet (up to 4,000 characters) with your real stack trace. At the bottom of a phase, try Check Your Understanding and click Discuss with AI Tutor to stress-test your mental model in your own words.",
           ],
         },
         {
-          heading: "Keep the guide honest",
+          heading: "5. Keep Engineering Notes & Share Useful Feedback",
           paragraphs: [
-            "Checklist completion is self-reported. Learners should run their application and tests in their own environment, while the product states clearly what it can verify.",
-          ],
-        },
-        {
-          heading: "Share useful feedback",
-          paragraphs: [
-            "If a task is confusing or incorrect, use the report action in the project workspace to share feedback.",
+            "Use the Notes drawer (n) to jot down commands you struggled with, edge cases you caught, or latency numbers you measured. Anytime you finish a phase—or the whole project—click Export All (.md) from the workspace or your Profile to download one clean Markdown engineering log for your GitHub README or interview review.",
+            "Finally, if you want feedback on an approach, click Discuss to open Community Discussions pre-filtered to that project—and use Report if you ever spot an outdated command or broken snippet.",
           ],
         },
       ],

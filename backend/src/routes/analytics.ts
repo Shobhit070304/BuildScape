@@ -1,10 +1,9 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { recordProductEvent } from "../controllers/analytics.controller";
+import { publicReadLimiter } from "../middleware/rateLimiter";
 
 const router = Router();
-const eventLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 90, standardHeaders: true, legacyHeaders: false });
 
-router.post("/events", eventLimiter, recordProductEvent);
+router.post("/events", publicReadLimiter, recordProductEvent);
 
 export default router;

@@ -38,8 +38,8 @@ const DiscussionSchema = new Schema<IDiscussion>(
     phaseId: { type: String, trim: true },
     phaseTitle: { type: String, trim: true },
     upvotes: [{ type: Schema.Types.ObjectId, ref: "User" }],
-    upvoteCount: { type: Number, default: 0, index: true },
-    replyCount: { type: Number, default: 0, index: true },
+    upvoteCount: { type: Number, default: 0 },
+    replyCount: { type: Number, default: 0 },
     views: { type: Number, default: 0 },
     isResolved: { type: Boolean, default: false, index: true },
     acceptedCommentId: { type: Schema.Types.ObjectId, ref: "DiscussionComment" },
@@ -49,6 +49,8 @@ const DiscussionSchema = new Schema<IDiscussion>(
 
 DiscussionSchema.index({ createdAt: -1 });
 DiscussionSchema.index({ upvoteCount: -1, createdAt: -1 });
+DiscussionSchema.index({ replyCount: 1, createdAt: -1 });
+DiscussionSchema.index({ upvoteCount: -1, replyCount: -1, createdAt: -1 });
 DiscussionSchema.index({ title: "text", content: "text" });
 
 export const Discussion = mongoose.model<IDiscussion>("Discussion", DiscussionSchema);

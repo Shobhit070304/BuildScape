@@ -164,6 +164,9 @@ export const sessionService = {
   async revokeAllUserSessions(userId: string): Promise<void> {
     if (!Types.ObjectId.isValid(userId)) return;
     const now = new Date();
+    // Floor to second precision so a fresh JWT issued within the same second isn't rejected due to iat rounding.
+    const validAfterMs = Math.floor(now.getTime() / 1000) * 1000;
+    const validAfterDate = new Date(validAfterMs);
     const uid = new Types.ObjectId(userId);
 
     const activeSessions = await UserSession.find({ userId: uid, revokedAt: null })
@@ -171,7 +174,7 @@ export const sessionService = {
       .lean();
 
     await Promise.all([
-      User.findByIdAndUpdate(uid, { $set: { tokenValidAfter: now } }),
+      User.findByIdAndUpdate(uid, { $set: { tokenValidAfter: validAfterDate } }),
       UserSession.updateMany({ userId: uid, revokedAt: null }, { $set: { revokedAt: now } }),
     ]);
 
@@ -182,7 +185,7 @@ export const sessionService = {
     const redis = getRedisClient();
     if (redis) {
       const ops: Promise<unknown>[] = [
-        redis.set(userValidAfterKey(userId), String(now.getTime()), { ex: SESSION_TTL_SECONDS }),
+        redis.set(userValidAfterKey(userId), String(validAfterMs), { ex: SESSION_TTL_SECONDS }),
       ];
       for (const s of activeSessions) {
         ops.push(redis.del(activeKey(s.sessionId)));

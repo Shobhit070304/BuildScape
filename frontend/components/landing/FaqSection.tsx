@@ -44,7 +44,7 @@ export function FaqSection() {
     },
     {
       q: "Do I need to sign up to start building?",
-      a: "You can browse the project guides and use the sample workspace without an account. Sign in with Google to save progress on the full projects.",
+      a: "You can browse the project guides and use the sample workspace without an account. Sign in with Google or GitHub to save progress on the full projects.",
     },
     {
       q: "What skill level do I need?",

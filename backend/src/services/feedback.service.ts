@@ -25,6 +25,35 @@ export const feedbackService = {
     return note?.content ?? "";
   },
 
+  async exportProjectNotes(userId: string, slug: string) {
+    const project = await projectsService.getMetadataBySlug(slug);
+    if (!await progressRepository.findEnrollment(userId, project._id)) {
+      throw new HttpError(403, "Enroll in this project to export phase notes");
+    }
+    const rawNotes = await feedbackRepository.listProjectNotes(userId, project._id);
+    const noteByPhase = new Map(rawNotes.map((n) => [n.phaseId, n]));
+    const orderedNotes = project.phases
+      .map((phase) => {
+        const note = noteByPhase.get(phase.id);
+        if (!note || !note.content?.trim()) return null;
+        return {
+          phaseId: phase.id,
+          orderIndex: phase.orderIndex,
+          phaseTitle: phase.title,
+          content: note.content,
+          updatedAt: note.updatedAt,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return {
+      projectTitle: project.title,
+      projectSlug: project.slug,
+      deliverable: project.deliverable ?? "",
+      notes: orderedNotes,
+    };
+  },
+
   async saveNote(userId: string, slug: string, phaseId: string, value: unknown) {
     const project = await this.getPhaseContext(userId, slug, phaseId);
     if (typeof value !== "string") throw new HttpError(400, "Note content must be text");

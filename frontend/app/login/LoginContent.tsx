@@ -10,11 +10,20 @@ import { useAuth } from "@/context/AuthContext";
 import { Logo } from "@/components/Logo";
 import { AuthConstellation } from "@/components/auth/AuthConstellation";
 
+function sanitizeNextPath(raw: string | null): string {
+  if (!raw) return "/profile";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return "/profile";
+  }
+  return trimmed;
+}
+
 export function LoginContent() {
   const { user, isLoading: authLoading, login } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextUrl = searchParams.get("next") || "/profile";
+  const nextUrl = sanitizeNextPath(searchParams.get("next"));
   const authErrorParam = searchParams.get("authError");
 
   const [isSubmitting, setIsSubmitting] = useState(false);

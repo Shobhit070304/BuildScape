@@ -19,11 +19,12 @@ export interface IProject {
   isPublished: boolean;
   phases: IPhase[];
   createdAt?: Date;
+  updatedAt?: Date;
 }
 
 const ProjectSchema = new Schema<IProject>(
   {
-    slug: { type: String, required: true, unique: true, index: true },
+    slug: { type: String, required: true, unique: true },
     title: { type: String, required: true },
     tagline: { type: String, required: true },
     description: { type: String },
@@ -35,7 +36,7 @@ const ProjectSchema = new Schema<IProject>(
     whatYouWillLearn: [{ type: String }],
     prerequisites: [{ type: String }],
     deliverable: { type: String },
-    track: { type: String, required: true, index: true },
+    track: { type: String, required: true },
     difficulty: {
       type: String,
       enum: ["Beginner", "Intermediate", "Advanced"],
@@ -50,5 +51,6 @@ const ProjectSchema = new Schema<IProject>(
 );
 
 ProjectSchema.index({ track: 1, difficulty: 1 });
+ProjectSchema.index({ isPublished: 1, createdAt: -1 });
 
 export const Project = mongoose.model<IProject>("Project", ProjectSchema);

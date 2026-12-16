@@ -7,17 +7,17 @@ import { User } from "../models/User";
  */
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   if (!req.user) {
-    res.status(401).json({ error: "Authentication required" });
+    res.status(401).json({ success: false, message: "Authentication required" });
     return;
   }
 
   void User.findById(req.user.userId).select("role").then((user) => {
     if (!user) {
-      res.status(401).json({ error: "Authentication required" });
+      res.status(401).json({ success: false, message: "Authentication required" });
       return;
     }
     if (user.role !== "admin") {
-      res.status(403).json({ error: "Forbidden: Admin privileges required" });
+      res.status(403).json({ success: false, message: "Forbidden: Admin privileges required" });
       return;
     }
     req.user!.role = "admin";

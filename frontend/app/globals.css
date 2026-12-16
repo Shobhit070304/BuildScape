@@ -158,6 +158,12 @@
   animation-play-state: paused;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
+
 /* Eyebrow pill — Sleek monochrome with subtle micro-glow */
 .pill-indigo,
 .pill-amber,

@@ -4,9 +4,9 @@ import { Loader2 } from "lucide-react";
 import { LoginContent } from "@/app/login/LoginContent";
 
 export const metadata: Metadata = {
-  title: "Authenticate — BuildScape | Build Real Production Software",
+  title: "Sign In — BuildScape | Build Real Production Software",
   description:
-    "Sign in with Google to save progress and notes on BuildScape project guides.",
+    "Sign in with Google or GitHub to save progress, notes, and workspace state on BuildScape project guides.",
   alternates: {
     canonical: "/auth",
   },

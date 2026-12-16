@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
-import { Discussion, type IDiscussion, type DiscussionCategory } from "../models/Discussion";
+import { runWithOptionalTransaction } from "../config/db";
+import { Discussion, type DiscussionCategory } from "../models/Discussion";
 import { DiscussionComment } from "../models/DiscussionComment";
 
 export interface ListDiscussionsOptions {
@@ -30,7 +31,8 @@ export const discussionsRepository = {
       filter.author = new mongoose.Types.ObjectId(options.authorId);
     }
     if (options.q && options.q.trim()) {
-      const regex = new RegExp(options.q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const safeQuery = options.q.trim().slice(0, 80);
+      const regex = new RegExp(safeQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       filter.$or = [{ title: regex }, { content: regex }];
     }
 
@@ -103,46 +105,46 @@ export const discussionsRepository = {
     return (await discussion.save()).populate("author", "name username avatar");
   },
 
-  async update(id: string, authorId: string, updates: { title?: string; content?: string; category?: DiscussionCategory }) {
-    if (!mongoose.Types.ObjectId.isValid(id)) return null;
-    return Discussion.findOneAndUpdate(
-      { _id: id, author: authorId },
-      { $set: updates },
-      { returnDocument: "after" }
-    ).populate("author", "name username avatar");
-  },
-
   async delete(id: string, authorId: string, isAdmin = false) {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
     const filter = isAdmin ? { _id: id } : { _id: id, author: authorId };
-    const discussion = await Discussion.findOneAndDelete(filter);
-    if (discussion) {
-      await DiscussionComment.deleteMany({ discussionId: discussion._id });
-    }
-    return discussion;
+    return runWithOptionalTransaction(async (session) => {
+      const discussion = await Discussion.findOneAndDelete(filter, { session }).lean();
+      if (discussion) {
+        await DiscussionComment.deleteMany({ discussionId: discussion._id }, session ? { session } : {});
+      }
+      return discussion;
+    });
   },
 
   async toggleUpvote(id: string, userId: string) {
     if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(userId)) {
       return null;
     }
-    const discussion = await Discussion.findById(id);
-    if (!discussion) return null;
-
     const userObjectId = new mongoose.Types.ObjectId(userId);
-    const hasUpvoted = discussion.upvotes.some((u) => u.equals(userObjectId));
-
-    if (hasUpvoted) {
-      discussion.upvotes = discussion.upvotes.filter((u) => !u.equals(userObjectId));
-    } else {
-      discussion.upvotes.push(userObjectId);
+    const added = await Discussion.findOneAndUpdate(
+      { _id: id, upvotes: { $ne: userObjectId } },
+      { $addToSet: { upvotes: userObjectId }, $inc: { upvoteCount: 1 } },
+      { returnDocument: "after" }
+    )
+      .select("upvoteCount")
+      .lean();
+    if (added) {
+      return { hasUpvoted: true, upvoteCount: added.upvoteCount };
     }
-    discussion.upvoteCount = discussion.upvotes.length;
-    await discussion.save();
+
+    const removed = await Discussion.findOneAndUpdate(
+      { _id: id, upvotes: userObjectId },
+      { $pull: { upvotes: userObjectId }, $inc: { upvoteCount: -1 } },
+      { returnDocument: "after" }
+    )
+      .select("upvoteCount")
+      .lean();
+    if (!removed) return null;
 
     return {
-      hasUpvoted: !hasUpvoted,
-      upvoteCount: discussion.upvoteCount,
+      hasUpvoted: false,
+      upvoteCount: Math.max(0, removed.upvoteCount),
     };
   },
 
@@ -152,6 +154,7 @@ export const discussionsRepository = {
     return DiscussionComment.find({ discussionId })
       .populate("author", "name username avatar")
       .sort({ createdAt: 1 })
+      .limit(200)
       .lean();
   },
 
@@ -161,40 +164,74 @@ export const discussionsRepository = {
     content: string;
     parentId?: string;
   }) {
-    const comment = new DiscussionComment({
-      discussionId: new mongoose.Types.ObjectId(data.discussionId),
-      author: new mongoose.Types.ObjectId(data.authorId),
-      content: data.content,
-      parentId: data.parentId && mongoose.Types.ObjectId.isValid(data.parentId)
+    if (!mongoose.Types.ObjectId.isValid(data.discussionId)) return null;
+    const discId = new mongoose.Types.ObjectId(data.discussionId);
+
+    const parentObjId =
+      data.parentId && mongoose.Types.ObjectId.isValid(data.parentId)
         ? new mongoose.Types.ObjectId(data.parentId)
-        : undefined,
+        : undefined;
+
+    if (parentObjId) {
+      const parentComment = await DiscussionComment.findOne({
+        _id: parentObjId,
+        discussionId: discId,
+      })
+        .select("_id")
+        .lean();
+      if (!parentComment) return { invalidParent: true as const };
+    }
+
+    return runWithOptionalTransaction(async (session) => {
+      const updatedDiscussion = await Discussion.findByIdAndUpdate(
+        discId,
+        { $inc: { replyCount: 1 } },
+        { session }
+      )
+        .select("_id")
+        .lean();
+      if (!updatedDiscussion) return null;
+
+      const comment = new DiscussionComment({
+        discussionId: discId,
+        author: new mongoose.Types.ObjectId(data.authorId),
+        content: data.content,
+        parentId: parentObjId,
+      });
+      const saved = await comment.save({ session });
+      const populated = await saved.populate("author", "name username avatar");
+      return { comment: populated.toObject() };
     });
-    const saved = await comment.save();
-    await Discussion.findByIdAndUpdate(data.discussionId, { $inc: { replyCount: 1 } });
-    return saved.populate("author", "name username avatar");
   },
 
   async toggleCommentUpvote(commentId: string, userId: string) {
     if (!mongoose.Types.ObjectId.isValid(commentId) || !mongoose.Types.ObjectId.isValid(userId)) {
       return null;
     }
-    const comment = await DiscussionComment.findById(commentId);
-    if (!comment) return null;
-
     const userObjectId = new mongoose.Types.ObjectId(userId);
-    const hasUpvoted = comment.upvotes.some((u) => u.equals(userObjectId));
-
-    if (hasUpvoted) {
-      comment.upvotes = comment.upvotes.filter((u) => !u.equals(userObjectId));
-    } else {
-      comment.upvotes.push(userObjectId);
+    const added = await DiscussionComment.findOneAndUpdate(
+      { _id: commentId, upvotes: { $ne: userObjectId } },
+      { $addToSet: { upvotes: userObjectId }, $inc: { upvoteCount: 1 } },
+      { returnDocument: "after" }
+    )
+      .select("upvoteCount")
+      .lean();
+    if (added) {
+      return { hasUpvoted: true, upvoteCount: added.upvoteCount };
     }
-    comment.upvoteCount = comment.upvotes.length;
-    await comment.save();
+
+    const removed = await DiscussionComment.findOneAndUpdate(
+      { _id: commentId, upvotes: userObjectId },
+      { $pull: { upvotes: userObjectId }, $inc: { upvoteCount: -1 } },
+      { returnDocument: "after" }
+    )
+      .select("upvoteCount")
+      .lean();
+    if (!removed) return null;
 
     return {
-      hasUpvoted: !hasUpvoted,
-      upvoteCount: comment.upvoteCount,
+      hasUpvoted: false,
+      upvoteCount: Math.max(0, removed.upvoteCount),
     };
   },
 
@@ -202,54 +239,104 @@ export const discussionsRepository = {
     if (!mongoose.Types.ObjectId.isValid(discussionId) || !mongoose.Types.ObjectId.isValid(commentId)) {
       return null;
     }
-    const discussion = await Discussion.findById(discussionId);
-    if (!discussion) return null;
 
-    // Only discussion author or admin can mark accepted solution
-    if (!isAdmin && discussion.author.toString() !== userId) {
-      return { forbidden: true };
-    }
+    return runWithOptionalTransaction(async (session) => {
+      const [discussion, comment] = await Promise.all([
+        Discussion.findById(discussionId).session(session ?? null),
+        DiscussionComment.findById(commentId).session(session ?? null),
+      ]);
+      if (!discussion) return null;
+      if (!isAdmin && discussion.author.toString() !== userId) {
+        return { forbidden: true };
+      }
+      if (!comment || !comment.discussionId.equals(discussion._id)) {
+        return null;
+      }
 
-    const comment = await DiscussionComment.findById(commentId);
-    if (!comment || !comment.discussionId.equals(discussion._id)) {
-      return null;
-    }
+      if (comment.isAcceptedSolution) {
+        comment.isAcceptedSolution = false;
+        discussion.isResolved = false;
+        discussion.acceptedCommentId = undefined;
+      } else {
+        await DiscussionComment.updateMany(
+          { discussionId: discussion._id, isAcceptedSolution: true },
+          { $set: { isAcceptedSolution: false } },
+          session ? { session } : {}
+        );
+        comment.isAcceptedSolution = true;
+        discussion.isResolved = true;
+        discussion.acceptedCommentId = comment._id;
+      }
 
-    // Toggle: if already accepted, unaccept it
-    if (comment.isAcceptedSolution) {
-      comment.isAcceptedSolution = false;
-      discussion.isResolved = false;
-      discussion.acceptedCommentId = undefined;
-    } else {
-      // Remove accepted solution on other comments
-      await DiscussionComment.updateMany(
-        { discussionId: discussion._id, isAcceptedSolution: true },
-        { $set: { isAcceptedSolution: false } }
-      );
-      comment.isAcceptedSolution = true;
-      discussion.isResolved = true;
-      discussion.acceptedCommentId = comment._id;
-    }
+      await Promise.all([comment.save({ session }), discussion.save({ session })]);
 
-    await Promise.all([comment.save(), discussion.save()]);
-
-    return {
-      isResolved: discussion.isResolved,
-      acceptedCommentId: discussion.acceptedCommentId,
-    };
+      return {
+        isResolved: discussion.isResolved,
+        acceptedCommentId: discussion.acceptedCommentId,
+      };
+    });
   },
 
   async deleteComment(commentId: string, userId: string, isAdmin = false) {
     if (!mongoose.Types.ObjectId.isValid(commentId)) return null;
-    const comment = await DiscussionComment.findById(commentId);
-    if (!comment) return null;
 
-    if (!isAdmin && comment.author.toString() !== userId) {
-      return { forbidden: true };
-    }
+    return runWithOptionalTransaction(async (session) => {
+      const existing = await DiscussionComment.findById(commentId)
+        .select("author discussionId isAcceptedSolution")
+        .session(session ?? null)
+        .lean();
+      if (!existing) return null;
 
-    await DiscussionComment.findByIdAndDelete(commentId);
-    await Discussion.findByIdAndUpdate(comment.discussionId, { $inc: { replyCount: -1 } });
-    return comment;
+      if (!isAdmin && existing.author.toString() !== userId) {
+        return { forbidden: true };
+      }
+
+      const deleted = await DiscussionComment.findOneAndDelete(
+        isAdmin ? { _id: commentId } : { _id: commentId, author: existing.author },
+        { session }
+      ).lean();
+      if (!deleted) return null;
+
+      // Remove direct child replies so no orphaned thread nodes remain and count matches.
+      const children = await DiscussionComment.find({
+        discussionId: existing.discussionId,
+        parentId: existing._id,
+      })
+        .select("_id isAcceptedSolution")
+        .session(session ?? null)
+        .lean();
+
+      const sessionOpts = session ? { session } : {};
+      if (children.length > 0) {
+        await DiscussionComment.deleteMany({ _id: { $in: children.map((c) => c._id) } }, sessionOpts);
+      }
+
+      const deletedIds = [existing._id, ...children.map((c) => c._id)];
+      const hadAccepted = existing.isAcceptedSolution || children.some((c) => c.isAcceptedSolution);
+      const discUpdate: Record<string, unknown> = {
+        $inc: { replyCount: -(1 + children.length) },
+      };
+      if (hadAccepted) {
+        discUpdate.$set = { isResolved: false };
+        discUpdate.$unset = { acceptedCommentId: 1 };
+      }
+
+      await Discussion.updateOne(
+        hadAccepted
+          ? { _id: existing.discussionId, acceptedCommentId: { $in: deletedIds } }
+          : { _id: existing.discussionId },
+        discUpdate,
+        sessionOpts
+      );
+      if (hadAccepted) {
+        await Discussion.updateOne(
+          { _id: existing.discussionId, isResolved: true, acceptedCommentId: { $in: deletedIds } },
+          { $set: { isResolved: false }, $unset: { acceptedCommentId: 1 } },
+          sessionOpts
+        );
+      }
+
+      return deleted;
+    });
   },
 };

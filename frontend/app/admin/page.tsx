@@ -4,8 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import dynamic from "next/dynamic";
 import {
   ArrowDown,
   ArrowLeft,
@@ -35,19 +34,39 @@ import {
 } from "@/lib/api";
 import { normalizeDifficulty } from "@/lib/projects";
 
+const MarkdownContent = dynamic(
+  () => import("@/components/MarkdownContent").then((m) => m.MarkdownContent),
+  { ssr: false }
+);
+
 type ProjectDraft = ProjectPayload;
+
+const CATEGORY_OPTIONS = ["Backend", "Frontend", "Full-Stack", "AI", "Systems"] as const;
+
+function extractTasksFromContent(content: string): { id: string; title: string }[] {
+  const tasks: { id: string; title: string }[] = [];
+  const taskRegex = /#{3,4}\s+Task\s+(\d+)\.(\d+):\s*(.+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = taskRegex.exec(content)) !== null) {
+    tasks.push({ id: `task-${m[1]}-${m[2]}`, title: m[3].trim() });
+  }
+  return tasks;
+}
 
 const emptyProject = (): ProjectDraft => ({
   slug: "",
   title: "",
   tagline: "",
   description: "",
+  category: "Backend",
+  deliverable: "",
+  prerequisites: [],
   whatYouWillLearn: [],
   track: "",
   difficulty: "Beginner",
   estimatedHours: 1,
   techStack: [],
-  phases: [{ id: "phase-1", orderIndex: 1, title: "", content: "" }],
+  phases: [{ id: "phase-1", orderIndex: 1, title: "", summary: "", tasks: [], content: "" }],
 });
 
 function splitList(value: string): string[] {
@@ -60,6 +79,9 @@ function asDraft(project: ApiProject): ProjectDraft {
     title: project.title,
     tagline: project.tagline,
     description: project.description ?? "",
+    category: project.category ?? "Backend",
+    deliverable: project.deliverable ?? "",
+    prerequisites: project.prerequisites ?? [],
     whatYouWillLearn: project.whatYouWillLearn ?? [],
     track: project.track,
     difficulty: normalizeDifficulty(project.difficulty),
@@ -69,6 +91,9 @@ function asDraft(project: ApiProject): ProjectDraft {
       id: phase.id,
       orderIndex: index + 1,
       title: phase.title,
+      summary: phase.summary ?? "",
+      tasks: phase.tasks ?? [],
+      estimatedMinutes: phase.estimatedMinutes,
       content: phase.content ?? "",
     })),
   };
@@ -238,6 +263,8 @@ export default function AdminPage() {
           id: `phase-${current.phases.length + 1}`,
           orderIndex: current.phases.length + 1,
           title: "",
+          summary: "",
+          tasks: [],
           content: "",
         },
       ],
@@ -265,14 +292,23 @@ export default function AdminPage() {
       title: draft.title.trim(),
       tagline: draft.tagline.trim(),
       description: (draft.description ?? "").trim(),
+      category: draft.category || "Backend",
+      deliverable: (draft.deliverable ?? "").trim(),
       track: draft.track.trim(),
       estimatedHours: Number(draft.estimatedHours),
-      phases: draft.phases.map((phase, index) => ({
-        id: phase.id.trim(),
-        orderIndex: index + 1,
-        title: phase.title.trim(),
-        content: phase.content.trim(),
-      })),
+      phases: draft.phases.map((phase, index) => {
+        const parsedTasks = extractTasksFromContent(phase.content);
+        const fallbackSummary = phase.summary?.trim() || phase.title.trim();
+        return {
+          id: phase.id.trim(),
+          orderIndex: index + 1,
+          title: phase.title.trim(),
+          summary: fallbackSummary,
+          tasks: parsedTasks.length > 0 ? parsedTasks : phase.tasks ?? [],
+          ...(phase.estimatedMinutes ? { estimatedMinutes: Number(phase.estimatedMinutes) } : {}),
+          content: phase.content.trim(),
+        };
+      }),
     };
 
     try {
@@ -316,7 +352,7 @@ export default function AdminPage() {
       setAdminDiscussions((prev) => prev.filter((d) => d.id !== id));
       await loadOverview();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to delete discussion");
+      setError(err instanceof Error ? err.message : "Failed to delete discussion");
     }
   };
 
@@ -669,7 +705,8 @@ export default function AdminPage() {
                       onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
                       placeholder="e.g. real-time-collab"
                       required
-                      className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white"
+                      disabled={Boolean(editingSlug)}
+                      className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white disabled:opacity-60"
                     />
                   </div>
 
@@ -698,7 +735,7 @@ export default function AdminPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-medium text-neutral-300 mb-1">Track</label>
                     <input
@@ -709,6 +746,19 @@ export default function AdminPage() {
                       required
                       className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">Category</label>
+                    <select
+                      value={draft.category || "Backend"}
+                      onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                      className="w-full rounded-lg border border-white/10 bg-[#07070A] px-3 py-1.5 text-xs text-white"
+                    >
+                      {CATEGORY_OPTIONS.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
@@ -746,6 +796,19 @@ export default function AdminPage() {
                     value={draft.techStack.join(", ")}
                     onChange={(e) => setDraft({ ...draft, techStack: splitList(e.target.value) })}
                     placeholder="TypeScript, Next.js, Redis, Docker"
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Deliverable Summary
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.deliverable ?? ""}
+                    onChange={(e) => setDraft({ ...draft, deliverable: e.target.value })}
+                    placeholder="What the builder ends up running locally"
                     className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white"
                   />
                 </div>
@@ -833,9 +896,18 @@ export default function AdminPage() {
                           />
                         </div>
 
+                        <input
+                          type="text"
+                          value={phase.summary ?? ""}
+                          onChange={(e) => updatePhase(idx, { summary: e.target.value })}
+                          placeholder="Phase summary (required — 1-2 sentence overview)"
+                          required
+                          className="w-full rounded border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-white"
+                        />
+
                         {previewPhase === idx ? (
                           <div className="rounded border border-white/10 bg-black/40 p-3 text-xs max-h-48 overflow-y-auto">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{phase.content}</ReactMarkdown>
+                            <MarkdownContent className="text-xs">{phase.content}</MarkdownContent>
                           </div>
                         ) : (
                           <textarea

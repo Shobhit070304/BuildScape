@@ -5,6 +5,7 @@ import { User } from "../models/User";
 import { Project } from "../models/Project";
 import { UserProjectEnrollment } from "../models/UserProjectEnrollment";
 import { cacheAside, cacheKeys } from "../services/cache.service";
+import { HttpError } from "../services/httpError";
 
 // Keep HTTP parsing and response formatting in controllers.
 export const getPublicStats = asyncHandler(async (_req, res) => {
@@ -88,6 +89,11 @@ export const getPhaseNote = asyncHandler(async (req, res) => {
   res.json({ content });
 });
 
+export const exportProjectNotes = asyncHandler(async (req, res) => {
+  const result = await feedbackService.exportProjectNotes(req.user!.userId, String(req.params.slug));
+  res.json(result);
+});
+
 export const savePhaseNote = asyncHandler(async (req, res) => {
   const content = await feedbackService.saveNote(req.user!.userId, String(req.params.slug), String(req.params.phaseId), req.body?.content);
   res.json({ success: true, content });
@@ -143,14 +149,12 @@ export const toggleSaveProject = asyncHandler(async (req, res) => {
   // Validate that project actually exists before saving
   const projectExists = await Project.exists({ slug: cleanSlug });
   if (!projectExists) {
-    res.status(404).json({ error: "Project not found" });
-    return;
+    throw new HttpError(404, "Project not found");
   }
 
-  const user = await User.findById(userId).select("savedProjects");
+  const user = await User.findById(userId).select("savedProjects").lean();
   if (!user) {
-    res.status(404).json({ error: "User not found" });
-    return;
+    throw new HttpError(404, "User not found");
   }
 
   const alreadySaved = (user.savedProjects || []).includes(cleanSlug);
@@ -159,8 +163,10 @@ export const toggleSaveProject = asyncHandler(async (req, res) => {
     alreadySaved
       ? { $pull: { savedProjects: cleanSlug } }
       : { $addToSet: { savedProjects: cleanSlug } },
-    { new: true }
-  ).select("savedProjects");
+    { returnDocument: "after" }
+  )
+    .select("savedProjects")
+    .lean();
 
   res.json({
     saved: !alreadySaved,
