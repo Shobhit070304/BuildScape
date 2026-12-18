@@ -12,9 +12,8 @@ test.describe("BuildScape smoke flows", () => {
     await expect(page.locator("h1").first()).toBeVisible();
 
     const skipTour = page.getByRole("button", { name: "Skip" });
-    if (await skipTour.isVisible()) {
-      await skipTour.click();
-    }
+    await expect(skipTour).toBeVisible();
+    await skipTour.click();
 
     const nextButton = page.getByTitle("Next phase (])");
     await expect(nextButton).toBeVisible();
