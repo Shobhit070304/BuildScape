@@ -5,6 +5,8 @@ export interface IUserTaskProgress {
   projectId: mongoose.Types.ObjectId;
   phaseId: string; // matches IPhase.id
   completedAt: Date;
+  verifiedAt?: Date;
+  verificationNote?: string;
 }
 
 const TaskProgressSchema = new Schema<IUserTaskProgress>(
@@ -13,6 +15,8 @@ const TaskProgressSchema = new Schema<IUserTaskProgress>(
     projectId: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     phaseId: { type: String, required: true },
     completedAt: { type: Date, default: Date.now },
+    verifiedAt: { type: Date },
+    verificationNote: { type: String, maxlength: 1500 },
   },
   { timestamps: false }
 );

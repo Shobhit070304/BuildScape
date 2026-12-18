@@ -1,6 +1,8 @@
 import { asyncHandler } from "../middleware/asyncHandler";
 import { Review } from "../models/Review";
 import { HttpError } from "../services/httpError";
+import { parseWithZod } from "../lib/validation";
+import { reviewInputSchema } from "../schemas";
 import { cacheAside, invalidateReviewsCache, cacheKeys } from "../services/cache.service";
 
 export const getGlobalReviews = asyncHandler(async (_req, res) => {
@@ -102,21 +104,10 @@ export const createOrUpdateReview = asyncHandler(async (req, res) => {
     throw new HttpError(401, "Authentication required");
   }
 
-  const { rating, headline, comment } = req.body;
-  const numRating = Number(rating);
-  if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
-    throw new HttpError(400, "Rating must be an integer between 1 and 5");
-  }
-
-  const cleanComment = typeof comment === "string" ? comment.trim() : "";
-  if (cleanComment.length < 10) {
-    throw new HttpError(400, "Review comment must be at least 10 characters long");
-  }
-  if (cleanComment.length > 1000) {
-    throw new HttpError(400, "Review comment must be 1000 characters or fewer");
-  }
-
-  const cleanHeadline = typeof headline === "string" ? headline.trim().slice(0, 100) : "";
+  const { rating: numRating, headline: cleanHeadline, comment: cleanComment } = parseWithZod(
+    reviewInputSchema,
+    req.body ?? {}
+  );
 
   const savedReview = await Review.findOneAndUpdate(
     { userId },

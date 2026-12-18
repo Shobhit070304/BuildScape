@@ -1,10 +1,11 @@
 import { Types } from "mongoose";
+import { parseWithZod } from "../lib/validation";
+import { reportIssueSchema, updateIssueStatusSchema } from "../schemas";
 import { feedbackRepository } from "../repositories/feedback.repository";
 import { progressRepository } from "../repositories/progress.repository";
-import { emailService } from "./email.service";
+import { jobQueueService } from "./jobQueue.service";
 import { projectsService } from "./projects.service";
 import { HttpError } from "./httpError";
-import { notificationService } from "./notification.service";
 
 const categories = ["outdated", "broken", "unclear", "other"] as const;
 const statuses = ["open", "in_review", "resolved"] as const;
@@ -68,25 +69,21 @@ export const feedbackService = {
 
   async reportIssue(userId: string, slug: string, phaseId: string, input: unknown) {
     const project = await this.getPhaseContext(userId, slug, phaseId);
-    if (!input || typeof input !== "object") throw new HttpError(400, "Issue details are required");
-    const { category, message } = input as Record<string, unknown>;
-    if (typeof category !== "string" || !categories.includes(category as typeof categories[number])) {
-      throw new HttpError(400, "Choose a valid issue category");
-    }
-    if (typeof message !== "string" || !message.trim() || message.trim().length > 2000) {
-      throw new HttpError(400, "Describe the issue in 1–2,000 characters");
-    }
+    const { category, message } = parseWithZod(reportIssueSchema, input ?? {});
     const phaseTitle = project.phases.find((phase) => phase.id === phaseId)!.title;
     return feedbackRepository.createIssue({
-      userId, projectId: project._id, phaseId, phaseTitle, category: category as typeof categories[number], message: message.trim(),
+      userId,
+      projectId: project._id,
+      phaseId,
+      phaseTitle,
+      category,
+      message,
     });
   },
 
   async listIssues(status: unknown) {
-    if (status !== undefined && (typeof status !== "string" || !statuses.includes(status as typeof statuses[number]))) {
-      throw new HttpError(400, "Choose a valid issue status");
-    }
-    return feedbackRepository.listIssues(status as typeof statuses[number] | undefined);
+    const parsedStatus = status === undefined ? undefined : parseWithZod(updateIssueStatusSchema, status);
+    return feedbackRepository.listIssues(parsedStatus);
   },
 
   async listUserIssues(userId: string) {
@@ -95,13 +92,11 @@ export const feedbackService = {
 
   async updateIssueStatus(id: string, status: unknown) {
     if (!Types.ObjectId.isValid(id)) throw new HttpError(404, "Issue not found");
-    if (typeof status !== "string" || !statuses.includes(status as typeof statuses[number])) {
-      throw new HttpError(400, "Choose a valid issue status");
-    }
-    const issue = await feedbackRepository.updateIssueStatus(new Types.ObjectId(id), status as typeof statuses[number]);
+    const parsedStatus = parseWithZod(updateIssueStatusSchema, status);
+    const issue = await feedbackRepository.updateIssueStatus(new Types.ObjectId(id), parsedStatus);
     if (!issue) throw new HttpError(404, "Issue not found");
 
-    if (status === "resolved") {
+    if (parsedStatus === "resolved") {
       const reporter = issue.userId as unknown as {
         _id?: Types.ObjectId;
         name?: string;
@@ -113,26 +108,30 @@ export const feedbackService = {
       if (reporter?._id) {
         const projectTitle = project?.title || "BuildScape guide";
         const projectSlug = project?.slug;
-        void notificationService
-          .create({
-            userId: reporter._id,
+        await jobQueueService.enqueue(
+          "create_notification",
+          {
+            userId: reporter._id.toString(),
             type: "issue_resolved",
             title: "Curriculum issue resolved",
             message: `Your report on ${projectTitle} (${issue.phaseTitle}) was marked as resolved.`,
             link: projectSlug ? `/projects/${projectSlug}` : "/profile",
-          })
-          .catch(() => undefined);
+          },
+          { idempotencyKey: `issue-resolved-notif:${id}` }
+        );
 
         if (reporter.email && reporter.emailNotifications !== false) {
-          void emailService
-            .sendIssueResolvedEmail({
+          await jobQueueService.enqueue(
+            "send_issue_resolved_email",
+            {
               to: reporter.email,
               recipientName: reporter.name || "Builder",
               projectTitle,
               projectSlug,
               phaseTitle: issue.phaseTitle,
-            })
-            .catch(() => undefined);
+            },
+            { idempotencyKey: `issue-resolved-email:${id}` }
+          );
         }
       }
     }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { fetchProjectBySlugFromDb } from "@/lib/projects";
+import { fetchProjectBySlugFromDb, fetchProjectPhaseContentFromDb } from "@/lib/projects";
 import { ProjectWorkspaceView } from "@/components/ProjectWorkspaceView";
 
 export const revalidate = 300;
@@ -37,6 +37,13 @@ export default async function ProjectWorkspacePage({ params, searchParams }: Pag
   let project = null;
   try {
     project = await fetchProjectBySlugFromDb(slug);
+    const activePhase = project?.phases?.find((p) => p.id === phase) ?? project?.phases?.[0];
+    if (project && activePhase && !activePhase.content) {
+      const content = await fetchProjectPhaseContentFromDb(slug, activePhase.id);
+      if (content !== undefined) {
+        activePhase.content = content;
+      }
+    }
   } catch (err) {
     console.warn(`Could not load workspace project "${slug}" server-side:`, err);
   }

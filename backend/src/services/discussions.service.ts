@@ -1,14 +1,13 @@
+import { parseWithZod } from "../lib/validation";
+import { createCommentSchema, createDiscussionSchema } from "../schemas";
 import { discussionsRepository, type ListDiscussionsOptions } from "../repositories/discussions.repository";
 import { Discussion } from "../models/Discussion";
 import { DiscussionComment } from "../models/DiscussionComment";
 import { Project } from "../models/Project";
 import { User } from "../models/User";
-import { emailService } from "./email.service";
 import { HttpError } from "./httpError";
-import { notificationService } from "./notification.service";
+import { jobQueueService } from "./jobQueue.service";
 import type { DiscussionCategory } from "../models/Discussion";
-
-const ALLOWED_CATEGORIES: DiscussionCategory[] = ["general", "question", "showcase", "architecture", "tip"];
 
 export const discussionsService = {
   async listDiscussions(options: ListDiscussionsOptions, currentUserId?: string) {
@@ -99,40 +98,25 @@ export const discussionsService = {
       phaseId?: unknown;
     }
   ) {
-    if (typeof data.title !== "string" || !data.title.trim()) {
-      throw new HttpError(400, "Discussion title is required");
-    }
-    const title = data.title.trim();
-    if (title.length < 5 || title.length > 200) {
-      throw new HttpError(400, "Title must be between 5 and 200 characters");
-    }
-
-    if (typeof data.content !== "string" || !data.content.trim()) {
-      throw new HttpError(400, "Discussion content is required");
-    }
-    const content = data.content.trim();
-    if (content.length < 10 || content.length > 20_000) {
-      throw new HttpError(400, "Content must be between 10 and 20,000 characters");
-    }
-
-    const category = (typeof data.category === "string" && ALLOWED_CATEGORIES.includes(data.category as DiscussionCategory))
-      ? (data.category as DiscussionCategory)
-      : "general";
+    const parsed = parseWithZod(createDiscussionSchema, data);
+    const title = parsed.title;
+    const content = parsed.content;
+    const category = (parsed.category ?? "general") as DiscussionCategory;
 
     let projectSlug: string | undefined;
     let projectTitle: string | undefined;
     let phaseId: string | undefined;
     let phaseTitle: string | undefined;
 
-    if (typeof data.projectSlug === "string" && data.projectSlug.trim()) {
-      projectSlug = data.projectSlug.trim();
-      const project = await Project.findOne({ slug: projectSlug }).select("title phases").lean();
+    if (parsed.projectSlug) {
+      projectSlug = parsed.projectSlug;
+      const project = await Project.findOne({ slug: projectSlug, isPublished: true }).select("title phases").lean();
       if (!project) {
         throw new HttpError(404, "Referenced project not found");
       }
       projectTitle = project.title;
-      if (typeof data.phaseId === "string" && data.phaseId.trim()) {
-        phaseId = data.phaseId.trim();
+      if (parsed.phaseId) {
+        phaseId = parsed.phaseId;
         const phase = project.phases?.find((p) => p.id === phaseId);
         if (!phase) {
           throw new HttpError(404, "Referenced project phase not found");
@@ -202,17 +186,9 @@ export const discussionsService = {
     discussionId: string,
     data: { content: unknown; parentId?: unknown }
   ) {
-    if (typeof data.content !== "string" || !data.content.trim()) {
-      throw new HttpError(400, "Comment content cannot be blank");
-    }
-    const content = data.content.trim();
-    if (content.length < 2 || content.length > 10_000) {
-      throw new HttpError(400, "Comment must be between 2 and 10,000 characters");
-    }
-
-    const parentId = typeof data.parentId === "string" && data.parentId.trim()
-      ? data.parentId.trim()
-      : undefined;
+    const parsed = parseWithZod(createCommentSchema, data);
+    const content = parsed.content;
+    const parentId = parsed.parentId || undefined;
 
     const created = await discussionsRepository.createComment({
       discussionId,
@@ -226,61 +202,71 @@ export const discussionsService = {
     }
     const comment = created.comment;
 
-    // Notify discussion author (and parent comment author if nested) in the background.
-    void (async () => {
-      try {
-        const [discussion, replier, parentComment] = await Promise.all([
-          Discussion.findById(discussionId).select("title author").lean(),
-          User.findById(userId).select("name").lean(),
-          parentId ? DiscussionComment.findById(parentId).select("author").lean() : Promise.resolve(null),
-        ]);
-        if (!discussion) return;
+    const [discussion, replier, parentComment] = await Promise.all([
+      Discussion.findById(discussionId).select("title author").lean(),
+      User.findById(userId).select("name").lean(),
+      parentId ? DiscussionComment.findById(parentId).select("author").lean() : Promise.resolve(null),
+    ]);
 
-        const replierName = replier?.name || "A fellow builder";
-        const notifiedIds = new Set<string>();
-        const targets: string[] = [];
+    if (discussion) {
+      const replierName = replier?.name || "A fellow builder";
+      const notifiedIds = new Set<string>();
+      const targets: string[] = [];
 
-        const discAuthorId = discussion.author.toString();
-        if (discAuthorId !== userId) {
-          notifiedIds.add(discAuthorId);
-          targets.push(discAuthorId);
-        }
-        const parentAuthorId = parentComment?.author?.toString();
-        if (parentAuthorId && parentAuthorId !== userId && !notifiedIds.has(parentAuthorId)) {
-          notifiedIds.add(parentAuthorId);
-          targets.push(parentAuthorId);
-        }
-        if (targets.length === 0) return;
+      const discAuthorId = discussion.author.toString();
+      if (discAuthorId !== userId) {
+        notifiedIds.add(discAuthorId);
+        targets.push(discAuthorId);
+      }
+      const parentAuthorId = parentComment?.author?.toString();
+      if (parentAuthorId && parentAuthorId !== userId && !notifiedIds.has(parentAuthorId)) {
+        notifiedIds.add(parentAuthorId);
+        targets.push(parentAuthorId);
+      }
 
+      if (targets.length > 0) {
         const recipients = await User.find({ _id: { $in: targets } })
           .select("email name emailNotifications")
           .lean();
+        const commentIdStr = comment._id.toString();
 
         await Promise.all(
-          recipients.map(async (recipient) => {
-            await notificationService.create({
-              userId: recipient._id,
-              type: "discussion_reply",
-              title: `${replierName} replied in "${discussion.title.slice(0, 60)}"`,
-              message: content.slice(0, 200),
-              link: `/discussions/${discussionId}`,
-            });
+          recipients.flatMap((recipient) => {
+            const rid = recipient._id.toString();
+            const jobs = [
+              jobQueueService.enqueue(
+                "create_notification",
+                {
+                  userId: rid,
+                  type: "discussion_reply",
+                  title: `${replierName} replied in "${discussion.title.slice(0, 60)}"`,
+                  message: content.slice(0, 200),
+                  link: `/discussions/${discussionId}`,
+                },
+                { idempotencyKey: `reply-notif:${commentIdStr}:${rid}` }
+              ),
+            ];
             if (recipient.emailNotifications !== false) {
-              await emailService.sendDiscussionReplyEmail({
-                to: recipient.email,
-                recipientName: recipient.name,
-                replierName,
-                discussionTitle: discussion.title,
-                discussionId,
-                replySnippet: content,
-              });
+              jobs.push(
+                jobQueueService.enqueue(
+                  "send_reply_email",
+                  {
+                    to: recipient.email,
+                    recipientName: recipient.name,
+                    replierName,
+                    discussionTitle: discussion.title,
+                    discussionId,
+                    replySnippet: content,
+                  },
+                  { idempotencyKey: `reply-email:${commentIdStr}:${rid}` }
+                )
+              );
             }
+            return jobs;
           })
         );
-      } catch (err) {
-        console.warn("Discussion reply notification failed:", err);
       }
-    })();
+    }
 
     return comment;
   },
@@ -299,41 +285,43 @@ export const discussionsService = {
     }
 
     if (result.isResolved) {
-      void (async () => {
-        try {
-          const [discussion, comment] = await Promise.all([
-            Discussion.findById(discussionId).select("title").lean(),
-            DiscussionComment.findById(commentId).select("author").lean(),
-          ]);
-          if (!discussion || !comment) return;
-          const commentAuthorId = comment.author.toString();
-          if (commentAuthorId === userId) return;
-
+      const [discussion, comment] = await Promise.all([
+        Discussion.findById(discussionId).select("title").lean(),
+        DiscussionComment.findById(commentId).select("author").lean(),
+      ]);
+      if (discussion && comment) {
+        const commentAuthorId = comment.author.toString();
+        if (commentAuthorId !== userId) {
           const recipient = await User.findById(commentAuthorId)
             .select("email name emailNotifications")
             .lean();
-          if (!recipient) return;
-
-          await notificationService.create({
-            userId: recipient._id,
-            type: "solution_accepted",
-            title: "Your reply was marked as the accepted solution",
-            message: `Discussion: ${discussion.title}`,
-            link: `/discussions/${discussionId}`,
-          });
-
-          if (recipient.emailNotifications !== false) {
-            await emailService.sendAcceptedSolutionEmail({
-              to: recipient.email,
-              recipientName: recipient.name,
-              discussionTitle: discussion.title,
-              discussionId,
-            });
+          if (recipient) {
+            await jobQueueService.enqueue(
+              "create_notification",
+              {
+                userId: recipient._id.toString(),
+                type: "solution_accepted",
+                title: "Your reply was marked as the accepted solution",
+                message: `Discussion: ${discussion.title}`,
+                link: `/discussions/${discussionId}`,
+              },
+              { idempotencyKey: `solution-notif:${discussionId}:${commentId}` }
+            );
+            if (recipient.emailNotifications !== false) {
+              await jobQueueService.enqueue(
+                "send_solution_email",
+                {
+                  to: recipient.email,
+                  recipientName: recipient.name,
+                  discussionTitle: discussion.title,
+                  discussionId,
+                },
+                { idempotencyKey: `solution-email:${discussionId}:${commentId}` }
+              );
+            }
           }
-        } catch (err) {
-          console.warn("Accepted solution notification failed:", err);
         }
-      })();
+      }
     }
 
     return result;

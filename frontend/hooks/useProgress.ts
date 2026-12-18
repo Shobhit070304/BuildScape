@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, type CompletedPhaseItem } from "@/lib/api";
 
 interface ProgressState {
   ownerId: string | null;
   enrolled: boolean;
   currentPhaseIndex: number;
   completed: string[];
+  verified: string[];
   completedTasks: Record<string, string[]>;
   hydrated: boolean;
   loadError: string | null;
@@ -64,6 +65,7 @@ export function useProgress(
     enrolled: false,
     currentPhaseIndex: 0,
     completed: [],
+    verified: [],
     completedTasks: {},
     hydrated: false,
     loadError: null,
@@ -109,6 +111,7 @@ export function useProgress(
         enrolled: data.enrolled,
         currentPhaseIndex: data.currentPhaseIndex,
         completed: data.completedPhases.map((p) => p.phaseId),
+        verified: data.completedPhases.filter((p) => p.verified).map((p) => p.phaseId),
         completedTasks: data.completedTasks || {},
         hydrated: true,
         loadError: null,
@@ -120,6 +123,7 @@ export function useProgress(
         enrolled: false,
         currentPhaseIndex: 0,
         completed: [],
+        verified: [],
         completedTasks: {},
         hydrated: true,
         loadError: error instanceof Error ? error.message : "Could not load enrollment status.",
@@ -139,6 +143,7 @@ export function useProgress(
           enrolled: true,
           currentPhaseIndex: snapshot.currentPhaseIndex,
           completed: snapshot.completed,
+          verified: [],
           completedTasks: snapshot.completedTasks,
           hydrated: true,
           loadError: null,
@@ -196,10 +201,12 @@ export function useProgress(
 
         if (requestId === requestVersion.current && Array.isArray(res.completedPhases)) {
           const nextCompletedPhases = res.completedPhases.map((p) => p.phaseId);
+          const nextVerifiedPhases = res.completedPhases.filter((p) => p.verified).map((p) => p.phaseId);
           setState((prev) => ({
             ...prev,
             currentPhaseIndex: res.currentPhaseIndex ?? prev.currentPhaseIndex,
             completed: nextCompletedPhases,
+            verified: nextVerifiedPhases,
             completedTasks: res.completedTasks ?? prev.completedTasks,
           }));
         } else {
@@ -211,6 +218,7 @@ export function useProgress(
                 enrolled: fresh.enrolled,
                 currentPhaseIndex: fresh.currentPhaseIndex,
                 completed: fresh.completedPhases.map((p) => p.phaseId),
+                verified: fresh.completedPhases.filter((p) => p.verified).map((p) => p.phaseId),
                 completedTasks: fresh.completedTasks || {},
                 hydrated: true,
                 loadError: null,
@@ -362,7 +370,7 @@ export function useProgress(
 
   const clearProgress = useCallback(async () => {
     if (guestPreview) {
-      setState((prev) => ({ ...prev, currentPhaseIndex: 0, completed: [], completedTasks: {} }));
+      setState((prev) => ({ ...prev, currentPhaseIndex: 0, completed: [], verified: [], completedTasks: {} }));
       writeGuestProgress(projectSlug, { currentPhaseIndex: 0, completed: [], completedTasks: {} });
       return true;
     }
@@ -380,13 +388,35 @@ export function useProgress(
     }
   }, [user, state.completed.length, state.completedTasks, state.currentPhaseIndex, projectSlug, fetchDbProgress, guestPreview]);
 
+  const applyServerProgress = useCallback(
+    (payload: {
+      currentPhaseIndex?: number;
+      completedPhases?: CompletedPhaseItem[];
+      completedTasks?: Record<string, string[]>;
+    }) => {
+      if (!Array.isArray(payload.completedPhases)) return;
+      const nextCompleted = payload.completedPhases.map((p) => p.phaseId);
+      const nextVerified = payload.completedPhases.filter((p) => p.verified).map((p) => p.phaseId);
+      setState((prev) => ({
+        ...prev,
+        currentPhaseIndex: payload.currentPhaseIndex ?? prev.currentPhaseIndex,
+        completed: nextCompleted,
+        verified: nextVerified,
+        completedTasks: payload.completedTasks ?? prev.completedTasks,
+      }));
+    },
+    []
+  );
+
   const belongsToCurrentUser = guestPreview
     ? state.ownerId === "guest"
     : state.ownerId === (user?.id ?? null);
+  const verifiedSet = belongsToCurrentUser ? state.verified : [];
   return {
     enrolled: belongsToCurrentUser && state.enrolled,
     currentPhaseIndex: belongsToCurrentUser ? state.currentPhaseIndex : 0,
     completed: belongsToCurrentUser ? state.completed : [],
+    verifiedPhases: verifiedSet,
     completedTasks: belongsToCurrentUser ? state.completedTasks : {},
     hydrated: enabled && (guestPreview
       ? belongsToCurrentUser && state.hydrated
@@ -398,6 +428,8 @@ export function useProgress(
     isTaskCompleted,
     setActivePhase,
     isCompleted,
+    isVerified: useCallback((phaseId: string) => verifiedSet.includes(phaseId), [verifiedSet]),
+    applyServerProgress,
     clearProgress,
     refreshProgress: fetchDbProgress,
   };

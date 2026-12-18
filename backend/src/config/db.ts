@@ -12,10 +12,21 @@ export async function connectDB() {
 }
 
 function isUnsupportedTransactionError(error: unknown): boolean {
-  const err = error as { code?: number; codeName?: string; message?: string } | null;
+  const err = error as {
+    code?: number;
+    codeName?: string;
+    message?: string;
+    originalError?: unknown;
+  } | null;
   if (!err) return false;
   if (err.code === 20 || err.codeName === "IllegalOperation") return true;
-  return typeof err.message === "string" && err.message.includes("replica set");
+  if (
+    typeof err.message === "string" &&
+    (err.message.includes("replica set") || err.message.includes("retryable writes"))
+  ) {
+    return true;
+  }
+  return isUnsupportedTransactionError(err.originalError);
 }
 
 /**

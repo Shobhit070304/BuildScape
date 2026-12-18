@@ -32,8 +32,7 @@ export const discussionsRepository = {
     }
     if (options.q && options.q.trim()) {
       const safeQuery = options.q.trim().slice(0, 80);
-      const regex = new RegExp(safeQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      filter.$or = [{ title: regex }, { content: regex }];
+      filter.$text = { $search: safeQuery };
     }
 
     const page = Math.max(1, options.page || 1);

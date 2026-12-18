@@ -1,6 +1,7 @@
 import "dotenv/config";
 import mongoose from "mongoose";
 import { Project } from "../models/Project";
+import { ProjectPhaseContent } from "../models/ProjectPhaseContent";
 import fs from "fs";
 import path from "path";
 
@@ -162,11 +163,49 @@ async function seed() {
     try {
       const projectData = parseReadme(filePath);
       const syncExisting = process.argv.includes("--sync") || process.env.SYNC_PROJECTS === "1";
+      const phaseContents = projectData.phases.map((phase) => ({
+        phaseId: phase.id,
+        content: phase.content,
+      }));
+      const metadataProject = {
+        ...projectData,
+        phases: projectData.phases.map(({ content: _content, ...phaseMeta }) => phaseMeta),
+      };
+
       const result = await Project.updateOne(
         { slug: projectData.slug },
-        syncExisting ? { $set: projectData } : { $setOnInsert: projectData },
+        syncExisting ? { $set: metadataProject } : { $setOnInsert: metadataProject },
         { upsert: true, runValidators: true }
       );
+      const projectDoc = await Project.findOne({ slug: projectData.slug }).select("_id").lean();
+      if (projectDoc) {
+        await ProjectPhaseContent.bulkWrite(
+          phaseContents.map((item) => ({
+            updateOne: {
+              filter: { projectId: projectDoc._id, phaseId: item.phaseId },
+              update: syncExisting
+                ? {
+                    $set: {
+                      projectId: projectDoc._id,
+                      projectSlug: projectData.slug,
+                      phaseId: item.phaseId,
+                      content: item.content,
+                    },
+                  }
+                : {
+                    $setOnInsert: {
+                      projectId: projectDoc._id,
+                      projectSlug: projectData.slug,
+                      phaseId: item.phaseId,
+                      content: item.content,
+                    },
+                  },
+              upsert: true,
+            },
+          }))
+        );
+      }
+
       if (result.upsertedCount > 0) {
         console.log(`  ✔ Added [${projectData.category}] ${projectData.title} — ${projectData.phases.length} phases`);
         seeded++;

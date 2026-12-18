@@ -9,7 +9,7 @@ export interface Phase {
   summary?: string;
   tasks?: { id: string; title: string }[];
   estimatedMinutes?: number;
-  content: string;
+  content?: string;
 }
 
 export type ProjectDifficulty = "Beginner" | "Intermediate" | "Advanced";
@@ -72,7 +72,7 @@ export const fetchProjectsFromDb = cache(async (): Promise<Project[]> => {
   try {
     const apiUrl = getApiUrl();
     const res = await fetch(`${apiUrl}/api/projects`, {
-      next: { revalidate: 300 },
+      next: { revalidate: 300, tags: ["projects"] },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -93,7 +93,7 @@ export const fetchFeaturedProjectsFromDb = cache(async (slugs: readonly string[]
   try {
     const apiUrl = getApiUrl();
     const res = await fetch(`${apiUrl}/api/projects?slugs=${encodeURIComponent(slugs.join(","))}`, {
-      next: { revalidate: 300 },
+      next: { revalidate: 300, tags: ["projects"] },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -113,7 +113,7 @@ export const fetchProjectBySlugFromDb = cache(async (slug: string): Promise<Proj
   try {
     const apiUrl = getApiUrl();
     const res = await fetch(`${apiUrl}/api/projects/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 300 },
+      next: { revalidate: 300, tags: ["projects", `project:${slug}`] },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -125,6 +125,27 @@ export const fetchProjectBySlugFromDb = cache(async (slug: string): Promise<Proj
   }
   return undefined;
 });
+
+/**
+ * Fetch markdown guide content for a single project phase.
+ */
+export const fetchProjectPhaseContentFromDb = cache(
+  async (slug: string, phaseId: string): Promise<string | undefined> => {
+    try {
+      const apiUrl = getApiUrl();
+      const res = await fetch(
+        `${apiUrl}/api/projects/${encodeURIComponent(slug)}/phases/${encodeURIComponent(phaseId)}`,
+        { next: { revalidate: 300, tags: ["projects", `project:${slug}`] } }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { content?: string };
+      return typeof data.content === "string" ? data.content : undefined;
+    } catch (err) {
+      console.warn(`⚠️ [BuildScape] Could not load phase "${phaseId}" for "${slug}".`, err);
+    }
+    return undefined;
+  }
+);
 
 export const DIFFICULTY_ORDER: Record<string, number> = {
   Beginner: 0,

@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { env } from "../config/env";
+import { getAllowedOrigins } from "../config/env";
 
 const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -13,7 +13,8 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
 
   const originHeader = req.get("origin") || req.get("referer");
   try {
-    if (originHeader && new URL(originHeader).origin === new URL(env.CORS_ORIGIN).origin) {
+    const allowedOrigins = getAllowedOrigins();
+    if (originHeader && allowedOrigins.includes(new URL(originHeader).origin)) {
       next();
       return;
     }

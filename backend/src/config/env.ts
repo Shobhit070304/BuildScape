@@ -14,9 +14,27 @@ export const env = {
   SUPPORT_EMAIL: process.env.SUPPORT_EMAIL?.trim() || "sharmashobhit1000@gmail.com",
   GROQ_API_KEY: process.env.GROQ_API_KEY?.trim() ?? "",
   GROQ_MODEL: process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
+  GROQ_FALLBACK_MODEL: process.env.GROQ_FALLBACK_MODEL?.trim() || "llama-3.1-8b-instant",
+  FRONTEND_REVALIDATE_URL: process.env.FRONTEND_REVALIDATE_URL?.trim() ?? "",
+  REVALIDATE_SECRET: process.env.REVALIDATE_SECRET?.trim() ?? "",
   UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL?.trim() ?? "",
   UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ?? "",
 };
+
+export function getAllowedOrigins(): string[] {
+  return env.CORS_ORIGIN.split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => new URL(item).origin);
+}
+
+export function getPrimaryOrigin(): string {
+  try {
+    return getAllowedOrigins()[0] || "http://localhost:3000";
+  } catch {
+    return "http://localhost:3000";
+  }
+}
 
 export function validateEnv(): void {
   if (!["development", "test", "production"].includes(env.NODE_ENV)) {
@@ -29,17 +47,23 @@ export function validateEnv(): void {
   if (env.JWT_SECRET.length < 32) {
     throw new Error("JWT_SECRET must be at least 32 characters long");
   }
-  let corsOrigin: URL;
-  try {
-    corsOrigin = new URL(env.CORS_ORIGIN);
-  } catch {
-    throw new Error("CORS_ORIGIN must be a valid frontend origin");
+  const rawOrigins = env.CORS_ORIGIN.split(",").map((item) => item.trim()).filter(Boolean);
+  if (rawOrigins.length === 0) {
+    throw new Error("CORS_ORIGIN must include at least one valid frontend origin");
   }
-  if (!['http:', 'https:'].includes(corsOrigin.protocol) || corsOrigin.pathname !== "/" || corsOrigin.search || corsOrigin.hash) {
-    throw new Error("CORS_ORIGIN must contain only an HTTP or HTTPS origin, without a path");
-  }
-  if (env.NODE_ENV === "production" && corsOrigin.protocol !== "https:") {
-    throw new Error("CORS_ORIGIN must use HTTPS in production");
+  for (const rawOrigin of rawOrigins) {
+    let corsOrigin: URL;
+    try {
+      corsOrigin = new URL(rawOrigin);
+    } catch {
+      throw new Error(`CORS_ORIGIN entry "${rawOrigin}" must be a valid frontend origin`);
+    }
+    if (!["http:", "https:"].includes(corsOrigin.protocol) || corsOrigin.pathname !== "/" || corsOrigin.search || corsOrigin.hash) {
+      throw new Error(`CORS_ORIGIN entry "${rawOrigin}" must contain only an HTTP or HTTPS origin, without a path`);
+    }
+    if (env.NODE_ENV === "production" && corsOrigin.protocol !== "https:") {
+      throw new Error(`CORS_ORIGIN entry "${rawOrigin}" must use HTTPS in production`);
+    }
   }
   const hasRedisUrl = Boolean(env.UPSTASH_REDIS_REST_URL);
   const hasRedisToken = Boolean(env.UPSTASH_REDIS_REST_TOKEN);

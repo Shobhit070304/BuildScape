@@ -64,6 +64,28 @@ export const progressRepository = {
       { upsert: true, returnDocument: "after", session }
     ).lean(),
 
+  markPhaseVerified: (
+    userId: string,
+    projectId: string | Types.ObjectId,
+    phaseId: string,
+    verificationNote: string,
+    session?: ClientSession
+  ) =>
+    UserTaskProgress.findOneAndUpdate(
+      { userId: asObjectId(userId), projectId: asObjectId(projectId), phaseId },
+      {
+        $set: {
+          userId: asObjectId(userId),
+          projectId: asObjectId(projectId),
+          phaseId,
+          verifiedAt: new Date(),
+          verificationNote,
+        },
+        $setOnInsert: { completedAt: new Date() },
+      },
+      { upsert: true, returnDocument: "after", session }
+    ).lean(),
+
   unmarkPhaseComplete: (
     userId: string,
     projectId: string | Types.ObjectId,
@@ -184,7 +206,7 @@ export const progressRepository = {
       userId: asObjectId(userId),
       projectId: asObjectId(projectId),
     })
-      .select("phaseId completedAt")
+      .select("phaseId completedAt verifiedAt")
       .lean();
     return session ? query.session(session) : query;
   },

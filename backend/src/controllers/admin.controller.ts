@@ -1,6 +1,9 @@
 import { Types } from "mongoose";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { feedbackService } from "../services/feedback.service";
+import { jobQueueService } from "../services/jobQueue.service";
+import { metricsService } from "../services/metrics.service";
+import { projectsService } from "../services/projects.service";
 import { sessionService } from "../services/session.service";
 import { User } from "../models/User";
 import { UserProjectEnrollment } from "../models/UserProjectEnrollment";
@@ -162,6 +165,32 @@ export const listAdminDiscussions = asyncHandler(async (req, res) => {
     ...result,
     discussions: formatted,
   });
+});
+
+export const listAdminProjects = asyncHandler(async (_req, res) => {
+  const projects = await projectsService.listAllForAdmin();
+  res.json({ projects });
+});
+
+export const getAdminProject = asyncHandler(async (req, res) => {
+  const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+  const project = await projectsService.getBySlugForAdmin(slug);
+  res.json({ project });
+});
+
+export const getAdminMetrics = asyncHandler(async (_req, res) => {
+  const [queue] = await Promise.all([jobQueueService.getQueueStats()]);
+  res.json({
+    metrics: metricsService.getSnapshot(),
+    queue,
+  });
+});
+
+export const retryAdminJob = asyncHandler(async (req, res) => {
+  const jobId = Array.isArray(req.params.jobId) ? req.params.jobId[0] : req.params.jobId;
+  const retried = await jobQueueService.retryDeadLetter(jobId);
+  if (!retried) throw new HttpError(404, "Dead-letter job not found");
+  res.json({ success: true });
 });
 
 export const deleteAdminDiscussion = asyncHandler(async (req, res) => {

@@ -89,11 +89,17 @@ export function ProjectWorkspaceView({
           <header className="flex h-11 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#0A0A0E] px-4">
             <div className="flex min-w-0 items-center gap-2.5">
               <Link
-                href={`/projects/${project.slug}`}
+                href={guestPreview ? "/" : `/projects/${project.slug}`}
                 className="flex shrink-0 items-center gap-1 font-semibold text-xs text-white transition-opacity hover:opacity-80"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Project</span> Overview
+                {guestPreview ? (
+                  <span>Back to Home</span>
+                ) : (
+                  <>
+                    <span className="hidden sm:inline">Project</span> Overview
+                  </>
+                )}
               </Link>
 
               <span className="h-3.5 w-px bg-white/10" />

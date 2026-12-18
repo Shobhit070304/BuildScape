@@ -2,8 +2,10 @@ import { Router } from "express";
 import {
   listProjects,
   getProject,
+  getProjectPhaseContent,
   enrollProject,
   completePhase,
+  verifyPhase,
   uncompletePhase,
   getProgress,
   clearProgress,
@@ -43,6 +45,7 @@ router.get("/stats/public", getPublicStats);
 // Public project browsing
 router.get("/", listProjects);
 router.get("/:slug", getProject);
+router.get("/:slug/phases/:phaseId", getProjectPhaseContent);
 
 // Project management: requires admin privileges
 router.post("/", authenticate, requireAdmin, adminWriteLimiter, createProject);
@@ -53,6 +56,7 @@ router.delete("/:slug", authenticate, requireAdmin, adminWriteLimiter, deletePro
 router.post("/:slug/enroll", authenticate, interactionWriteLimiter, enrollProject);
 router.post("/:slug/save", authenticate, interactionWriteLimiter, toggleSaveProject);
 router.post("/:slug/phases/:phaseId/complete", authenticate, interactionWriteLimiter, completePhase);
+router.post("/:slug/phases/:phaseId/verify", authenticate, contentWriteLimiter, verifyPhase);
 router.delete("/:slug/phases/:phaseId/complete", authenticate, interactionWriteLimiter, uncompletePhase);
 router.post("/:slug/phases/:phaseId/tasks/:taskId/toggle", authenticate, interactionWriteLimiter, toggleTaskProgress);
 router.get("/:slug/notes/export", authenticate, exportProjectNotes);

@@ -95,26 +95,8 @@ export function MermaidDiagram({ chart }: MermaidDiagramProps) {
       setError(null);
 
       try {
-        const win = window as unknown as {
-          mermaid?: {
-            initialize: (opts: unknown) => void;
-            render: (id: string, text: string) => Promise<{ svg: string }>;
-          };
-        };
-        let mermaid = win.mermaid;
-
-        if (!mermaid) {
-          // Dynamic ESM import from trusted CDN
-          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-          // @ts-ignore
-          const mermaidModule = await import(/* webpackIgnore: true */ "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
-          mermaid = mermaidModule.default || mermaidModule;
-          win.mermaid = mermaid;
-        }
-
-        if (!mermaid) {
-          throw new Error("Mermaid library could not be loaded");
-        }
+        const mermaidModule = await import("mermaid");
+        const mermaid = mermaidModule.default;
 
         if (!mermaidInitialized) {
           mermaid.initialize({

@@ -12,7 +12,7 @@ export interface IPhase {
   summary: string;
   tasks: ITask[];
   estimatedMinutes?: number;
-  content: string;
+  content?: string;
 }
 
 const TaskSchema = new Schema<ITask>(
@@ -28,7 +28,7 @@ export const PhaseSchema = new Schema<IPhase>(
     summary: { type: String, required: true },
     tasks: [TaskSchema],
     estimatedMinutes: { type: Number },
-    content: { type: String, required: true },
+    content: { type: String },
   },
   { _id: false }
 );

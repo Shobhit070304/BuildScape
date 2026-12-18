@@ -1,4 +1,4 @@
-import { env } from "../config/env";
+import { env, getPrimaryOrigin } from "../config/env";
 
 interface SendEmailOptions {
   to: string | string[];
@@ -18,11 +18,7 @@ function escapeHtml(value: string): string {
 }
 
 function getSiteOrigin(): string {
-  try {
-    return new URL(env.CORS_ORIGIN).origin;
-  } catch {
-    return "http://localhost:3000";
-  }
+  return getPrimaryOrigin();
 }
 
 function wrapEmailHtml(title: string, bodyHtml: string): string {

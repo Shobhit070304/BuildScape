@@ -68,6 +68,7 @@ Buildscape/
     │   ├── models/               # Mongoose schemas (User, Project, Review, Enrollment)
     │   ├── services/             # Core business logic, auth & Redis caching
     │   └── scripts/              # Seed scripts & data migrations
+    ├── tests/                    # Vitest + Supertest unit & integration tests
     └── data/                     # Eleven project markdown blueprints (README_1.md - README_11.md)
 ```
 
@@ -92,22 +93,25 @@ npm run dev              # Starts Express API on http://localhost:4000
 ### 2. Frontend Setup
 ```bash
 cd frontend
-cp .env.local.example .env.local  # Fill in NEXT_PUBLIC_API_URL, NEXT_PUBLIC_GOOGLE_CLIENT_ID
+cp .env.example .env.local  # Fill in NEXT_PUBLIC_API_URL, NEXT_PUBLIC_GOOGLE_CLIENT_ID
 npm install
 npm run dev                       # Starts Next.js on http://localhost:3000
 ```
 
-### Seed the project catalog safely
-
-`npm run seed` adds any missing project blueprints and leaves existing projects untouched. It does not delete catalog data.
-
-Known seeded discussion demo accounts can be removed only in a non-production environment with an explicit opt-in:
-
-```powershell
-$env:CONFIRM_DEMO_DATA_CLEANUP="1"; npm run cleanup:demo-data
+### One-Command Docker Setup
+```bash
+docker compose up --build
 ```
 
-The cleanup script targets only the three hard-coded demo Google account IDs. Verify that `MONGODB_URI` points to the intended development database before running it.
+In another terminal, seed the eleven project blueprints into the containerized MongoDB instance:
+
+```bash
+docker compose exec backend node dist/scripts/seed.js
+```
+
+### Seed the project catalog safely
+
+`npm run seed` adds any missing project blueprints (published by default) and leaves existing projects untouched. It does not delete catalog data.
 
 ### Product measurement
 
@@ -115,19 +119,23 @@ The analytics endpoint records an allow-list of product events, such as opening 
 
 ---
 
-## 🧪 Verification & Type Safety
+## 🧪 Verification & Testing
 
 To verify the codebase at any time, run:
 
 ```bash
-# Frontend type check & linter
+# Backend type check, build & test suite
+cd backend
+npm run lint
+npm run build
+npm test
+
+# Frontend type check, linter, production build & Playwright smoke tests
 cd frontend
 npx tsc --noEmit
 npm run lint
-
-# Backend type check
-cd backend
-npm run lint
+npm run build
+npm run test:e2e
 ```
 
 ---

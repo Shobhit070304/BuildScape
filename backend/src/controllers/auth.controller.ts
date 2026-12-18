@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import { env } from "../config/env";
+import { env, getPrimaryOrigin } from "../config/env";
 import { asyncHandler } from "../middleware/asyncHandler";
 import {
   deleteUserAccount,
@@ -68,7 +68,7 @@ export const githubAuthStart = asyncHandler(async (req, res) => {
 });
 
 export const githubAuthCallback = asyncHandler(async (req, res) => {
-  const frontendOrigin = new URL(env.CORS_ORIGIN).origin;
+  const frontendOrigin = getPrimaryOrigin();
   const oauthError = typeof req.query.error_description === "string"
     ? req.query.error_description
     : typeof req.query.error === "string"

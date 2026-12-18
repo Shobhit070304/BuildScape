@@ -27,6 +27,7 @@ import {
 } from "./cache.service";
 import { emailService } from "./email.service";
 import { HttpError } from "./httpError";
+import { jobQueueService } from "./jobQueue.service";
 import { notificationService } from "./notification.service";
 import { SESSION_TTL_SECONDS, sessionService } from "./session.service";
 
@@ -119,16 +120,26 @@ export function formatAuthUser(user: IUser & { _id: Types.ObjectId }) {
 function triggerNewUserOnboarding(user: IUser & { _id: Types.ObjectId }): void {
   void ProductEvent.create({ name: "signup" }).catch(() => undefined);
   void invalidateStatsCache().catch(() => undefined);
-  void notificationService
-    .create({
-      userId: user._id,
-      type: "welcome",
-      title: "Welcome to BuildScape",
-      message: "Pick a project guide, open it in your own editor, and track your progress phase by phase.",
-      link: "/projects",
-    })
+  void jobQueueService
+    .enqueue(
+      "create_notification",
+      {
+        userId: user._id.toString(),
+        type: "welcome",
+        title: "Welcome to BuildScape",
+        message: "Pick a project guide, open it in your own editor, and track your progress phase by phase.",
+        link: "/projects",
+      },
+      { idempotencyKey: `welcome-notif:${user._id.toString()}` }
+    )
     .catch(() => undefined);
-  void emailService.sendWelcomeEmail({ to: user.email, name: user.name }).catch(() => undefined);
+  void jobQueueService
+    .enqueue(
+      "send_welcome_email",
+      { to: user.email, name: user.name },
+      { idempotencyKey: `welcome-email:${user._id.toString()}` }
+    )
+    .catch(() => undefined);
 }
 
 async function issueSessionToken(

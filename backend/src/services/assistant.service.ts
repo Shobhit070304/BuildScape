@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { Ratelimit } from "@upstash/ratelimit";
 import { env } from "../config/env";
 import { requireRedisClient } from "../config/redis";
+import { logger } from "../lib/logger";
 import { progressRepository } from "../repositories/progress.repository";
-import { projectsService } from "./projects.service";
 import { HttpError } from "./httpError";
+import { metricsService } from "./metrics.service";
+import { projectsService } from "./projects.service";
 
 const CHAT_TTL_SECONDS = 60 * 60 * 24 * 7;
 const STARTER_ANSWER_TTL_SECONDS = 60 * 60 * 24;
@@ -173,7 +175,8 @@ export async function prepareAssistantChat(
     throw new HttpError(503, "The assistant is temporarily unavailable. Please retry shortly.");
   }
 
-  const taskContext = extractTaskContext(phase.content, task.title);
+  const phaseContent = await projectsService.getPhaseContent(input.projectSlug, input.phaseId);
+  const taskContext = extractTaskContext(phaseContent, task.title);
   const completedTasksMap = await progressRepository.listCompletedTasks(userId, project._id).catch(() => ({} as Record<string, string[]>));
   const completedIds = new Set(completedTasksMap[phase.id] ?? []);
   const phaseChecklistSummary = (phase.tasks ?? [])
@@ -244,26 +247,44 @@ export async function streamAssistantReply(
   if (prepared.cachedAnswer) {
     emit(prepared.cachedAnswer);
   } else {
-    const providerAbort = new AbortController();
-    const abortWithRequest = () => providerAbort.abort();
-    signal.addEventListener("abort", abortWithRequest, { once: true });
-    try {
-      const timeout = new Promise<never>((_, reject) => {
-        firstTokenTimer = setTimeout(() => {
-          providerAbort.abort();
-          reject(new ProviderError(408));
-        }, PROVIDER_FIRST_TOKEN_TIMEOUT_MS);
-      });
-      await Promise.race([streamGroq(prepared, providerAbort.signal, emit), timeout]);
-      if (!assistantText.trim()) throw new ProviderError(502);
-    } catch (error) {
-      if (signal.aborted) return;
-      if (assistantText) throw new HttpError(502, "The assistant connection was interrupted. Please retry your question.");
-      console.warn("Groq assistant request failed:", error);
+    const modelsToTry = [env.GROQ_MODEL];
+    if (env.GROQ_FALLBACK_MODEL && env.GROQ_FALLBACK_MODEL !== env.GROQ_MODEL) {
+      modelsToTry.push(env.GROQ_FALLBACK_MODEL);
+    }
+
+    let delivered = false;
+    for (let idx = 0; idx < modelsToTry.length; idx++) {
+      const model = modelsToTry[idx];
+      const providerAbort = new AbortController();
+      const abortWithRequest = () => providerAbort.abort();
+      signal.addEventListener("abort", abortWithRequest, { once: true });
+      try {
+        const timeout = new Promise<never>((_, reject) => {
+          firstTokenTimer = setTimeout(() => {
+            providerAbort.abort();
+            reject(new ProviderError(408));
+          }, PROVIDER_FIRST_TOKEN_TIMEOUT_MS);
+        });
+        await Promise.race([streamGroq(prepared, model, providerAbort.signal, emit), timeout]);
+        if (!assistantText.trim()) throw new ProviderError(502);
+        metricsService.recordAiOutcome(idx === 0 ? "primary" : "fallback");
+        delivered = true;
+        break;
+      } catch (error) {
+        if (signal.aborted) return;
+        if (assistantText) {
+          throw new HttpError(502, "The assistant connection was interrupted. Please retry your question.");
+        }
+        logger.warn({ model, attempt: idx + 1, error }, "groq_assistant_attempt_failed");
+      } finally {
+        if (firstTokenTimer) clearTimeout(firstTokenTimer);
+        signal.removeEventListener("abort", abortWithRequest);
+      }
+    }
+
+    if (!delivered) {
+      metricsService.recordAiOutcome("failure");
       emit(PROVIDER_FALLBACK);
-    } finally {
-      if (firstTokenTimer) clearTimeout(firstTokenTimer);
-      signal.removeEventListener("abort", abortWithRequest);
     }
   }
 
@@ -289,6 +310,7 @@ export async function streamAssistantReply(
 
 async function streamGroq(
   prepared: PreparedAssistantChat,
+  model: string,
   signal: AbortSignal,
   emit: (delta: string) => void
 ): Promise<void> {
@@ -304,7 +326,7 @@ async function streamGroq(
         Accept: "text/event-stream",
       },
       body: JSON.stringify({
-        model: env.GROQ_MODEL,
+        model,
         messages: [
           { role: "system", content: prepared.systemInstruction },
           ...prepared.history.map((message) => ({ role: message.role, content: message.text })),

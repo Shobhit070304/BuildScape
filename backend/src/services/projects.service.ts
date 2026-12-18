@@ -1,10 +1,15 @@
 import { Types } from "mongoose";
+import { env } from "../config/env";
 import { runWithOptionalTransaction } from "../config/db";
+import { parseWithZod } from "../lib/validation";
+import { verifyPhaseSchema } from "../schemas";
 import { projectRepository } from "../repositories/projects.repository";
 import { progressRepository } from "../repositories/progress.repository";
 import { ProductEvent } from "../models/ProductEvent";
+import type { IProject } from "../models/Project";
 import { User } from "../models/User";
 import { HttpError } from "./httpError";
+import { jobQueueService } from "./jobQueue.service";
 import { validateProjectInput } from "./projectValidation";
 import { feedbackRepository } from "../repositories/feedback.repository";
 import {
@@ -14,6 +19,85 @@ import {
   invalidateStatsCache,
   projectCacheKeys,
 } from "./cache.service";
+
+function stripPhaseMarkdown(input: IProject): IProject {
+  return {
+    ...input,
+    phases: input.phases.map(({ content: _content, ...phaseMeta }) => phaseMeta),
+  };
+}
+
+function enqueueProjectRevalidation(slug: string): void {
+  void jobQueueService
+    .enqueue("revalidate_frontend", {
+      slug,
+      tags: ["projects", `project:${slug}`],
+    })
+    .catch(() => undefined);
+}
+
+async function evaluatePhaseReflection(
+  projectTitle: string,
+  phaseTitle: string,
+  phaseSummary: string,
+  summary: string
+): Promise<{ passed: boolean; feedback: string }> {
+  const words = summary.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+  const uniqueWords = new Set(words);
+  if (uniqueWords.size < 6) {
+    return {
+      passed: false,
+      feedback: "Write a bit more detail about what you implemented or learned in this phase (at least a couple of concrete sentences).",
+    };
+  }
+
+  if (env.GROQ_API_KEY) {
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        signal: AbortSignal.timeout(8_000),
+        headers: {
+          Authorization: `Bearer ${env.GROQ_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: env.GROQ_MODEL,
+          temperature: 0.1,
+          max_tokens: 180,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content:
+                'You evaluate whether a software engineering learner wrote a genuine short summary of completing a project phase. Reply strictly as JSON: {"passed": boolean, "feedback": string}. Reject empty filler, spam, or completely unrelated text; accept concise honest explanations of what they built or tested.',
+            },
+            {
+              role: "user",
+              content: `Project: ${projectTitle}\nPhase: ${phaseTitle}\nPhase goal: ${phaseSummary}\n\nLearner summary:\n${summary}`,
+            },
+          ],
+        }),
+      });
+      if (response.ok) {
+        const json = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const raw = json.choices?.[0]?.message?.content;
+        if (raw) {
+          const parsed = JSON.parse(raw) as { passed?: boolean; feedback?: string };
+          if (typeof parsed.passed === "boolean" && typeof parsed.feedback === "string") {
+            return { passed: parsed.passed, feedback: parsed.feedback.slice(0, 400) };
+          }
+        }
+      }
+    } catch {
+      // Fall back cleanly to deterministic validation below.
+    }
+  }
+
+  return {
+    passed: true,
+    feedback: `Solid summary for "${phaseTitle}" — phase marked as verified.`,
+  };
+}
 
 // Project browsing, enrollment, and progress use cases.
 export const projectsService = {
@@ -26,6 +110,43 @@ export const projectsService = {
       ...project,
       learnerCount: countsRecord[project._id.toString()] || 0,
     }));
+  },
+
+  listAllForAdmin: async () => {
+    const [projects, countsRecord] = await Promise.all([
+      projectRepository.listAll(),
+      progressRepository.getEnrollmentCountsByProject(),
+    ]);
+    return projects.map((project) => ({
+      ...project,
+      learnerCount: countsRecord[project._id.toString()] || 0,
+    }));
+  },
+
+  async getBySlugForAdmin(slug: string) {
+    const doc = await projectRepository.findBySlugAnyStatus(slug);
+    if (!doc) throw new HttpError(404, "Project not found");
+    const [countsRecord, phaseContents] = await Promise.all([
+      progressRepository.getEnrollmentCountsByProject(),
+      projectRepository.findAllPhaseContents(doc._id),
+    ]);
+    const contentMap = new Map(phaseContents.map((item) => [item.phaseId, item.content]));
+    return {
+      ...doc,
+      phases: (doc.phases ?? []).map((phase) => ({
+        ...phase,
+        content: contentMap.get(phase.id) ?? phase.content ?? "",
+      })),
+      learnerCount: countsRecord[doc._id.toString()] || 0,
+    };
+  },
+
+  async getPhaseContent(slug: string, phaseId: string): Promise<string> {
+    return cacheAside(projectCacheKeys.phaseContent(slug, phaseId), async () => {
+      const content = await projectRepository.findPhaseContent(slug, phaseId);
+      if (content === null) throw new HttpError(404, "Project phase not found");
+      return content;
+    });
   },
 
   async getBySlug(slug: string) {
@@ -240,9 +361,85 @@ export const projectsService = {
       enrolled: Boolean(enrollment),
       currentPhaseIndex: enrollment?.currentPhaseIndex ?? 0,
       completedAt: enrollment?.completedAt,
-      completedPhases: completedPhases.map(({ phaseId, completedAt }) => ({ phaseId, completedAt })),
+      completedPhases: completedPhases.map(({ phaseId, completedAt, verifiedAt }) => ({
+        phaseId,
+        completedAt,
+        verified: Boolean(verifiedAt),
+      })),
       completedTasks,
     };
+  },
+
+  async verifyPhase(userId: string, slug: string, phaseId: string, body: unknown) {
+    const { summary } = parseWithZod(verifyPhaseSchema, body ?? {});
+    const project = await this.getBySlug(slug);
+    const phaseIndex = project.phases.findIndex((item) => item.id === phaseId);
+    if (phaseIndex === -1) throw new HttpError(404, "Phase not found");
+    const targetPhase = project.phases[phaseIndex];
+
+    const existingEnrollment = await progressRepository.findEnrollment(userId, project._id);
+    if (!existingEnrollment) throw new HttpError(403, "Enroll in this project before verifying a phase");
+
+    const evaluation = await evaluatePhaseReflection(
+      project.title,
+      targetPhase.title,
+      targetPhase.summary,
+      summary
+    );
+    if (!evaluation.passed) {
+      return { verified: false, feedback: evaluation.feedback };
+    }
+
+    let becameCompleted = false;
+    const progress = await runWithOptionalTransaction(async (session) => {
+      await progressRepository.markPhaseVerified(userId, project._id, phaseId, summary, session);
+      if (targetPhase.tasks && targetPhase.tasks.length > 0) {
+        await progressRepository.markAllPhaseTasksComplete(
+          userId,
+          project._id,
+          phaseId,
+          targetPhase.tasks.map((t) => t.id),
+          session
+        );
+      }
+
+      const [completedPhases, completedTasks, updatedEnrollment] = await Promise.all([
+        progressRepository.listCompletedPhases(userId, project._id, session),
+        progressRepository.listCompletedTasks(userId, project._id, session),
+        progressRepository.setCurrentPhase(userId, project._id, phaseIndex, session),
+      ]);
+
+      let completedAt = updatedEnrollment?.completedAt;
+      if (completedPhases.length >= project.phases.length && project.phases.length > 0 && !completedAt) {
+        const completedDoc = await progressRepository.setProjectCompletedIfMissing(
+          userId,
+          project._id,
+          new Date(),
+          session
+        );
+        if (completedDoc?.completedAt) {
+          completedAt = completedDoc.completedAt;
+          becameCompleted = true;
+        }
+      }
+
+      return {
+        currentPhaseIndex: phaseIndex,
+        completedAt,
+        completedPhases: completedPhases.map(({ phaseId: id, completedAt: doneAt, verifiedAt }) => ({
+          phaseId: id,
+          completedAt: doneAt,
+          verified: Boolean(verifiedAt),
+        })),
+        completedTasks,
+      };
+    });
+
+    if (becameCompleted) {
+      await invalidateStatsCache();
+    }
+
+    return { verified: true, feedback: evaluation.feedback, ...progress };
   },
 
   async setCurrentPhase(userId: string, slug: string, phaseId: string) {
@@ -314,9 +511,15 @@ export const projectsService = {
   create: async (values: unknown) => {
     validateProjectInput(values);
     try {
-      const project = await projectRepository.create(values);
-      await Promise.all([invalidateProjectCache(project.slug), invalidateStatsCache()]);
-      return project;
+      const stripped = stripPhaseMarkdown(values);
+      const created = await runWithOptionalTransaction(async (session) => {
+        const doc = await projectRepository.create(stripped, session);
+        await projectRepository.upsertPhaseContents(doc._id, doc.slug, values.phases, session);
+        return doc;
+      });
+      await Promise.all([invalidateProjectCache(created.slug), invalidateStatsCache()]);
+      enqueueProjectRevalidation(created.slug);
+      return { ...created, phases: values.phases };
     } catch (error) {
       if ((error as { code?: number }).code === 11000) throw new HttpError(409, "A project with that slug already exists");
       throw error;
@@ -329,7 +532,7 @@ export const projectsService = {
       throw new HttpError(400, "Project slug cannot be changed after creation");
     }
     try {
-      const existing = await projectRepository.findBySlug(slug);
+      const existing = await projectRepository.findBySlugAnyStatus(slug);
       if (!existing) throw new HttpError(404, "Project not found");
       const retainedPhaseIds = new Set(values.phases.map((phase) => phase.id));
       const removedPhaseIds = existing.phases
@@ -344,9 +547,20 @@ export const projectsService = {
           throw new HttpError(409, "A phase with learner progress or private notes cannot be removed. Keep its phase ID or create a new project.");
         }
       }
-      const project = await projectRepository.updateBySlug(slug, values);
-      await invalidateProjectCache(slug, project.slug);
-      return project;
+
+      const stripped = stripPhaseMarkdown(values);
+      const project = await runWithOptionalTransaction(async (session) => {
+        const updated = await projectRepository.updateBySlug(slug, stripped, session);
+        await Promise.all([
+          projectRepository.upsertPhaseContents(existing._id, slug, values.phases, session),
+          projectRepository.deleteRemovedPhaseContents(existing._id, Array.from(retainedPhaseIds), session),
+        ]);
+        return updated;
+      });
+
+      await Promise.all([invalidateProjectCache(slug, project.slug), invalidateStatsCache()]);
+      enqueueProjectRevalidation(slug);
+      return { ...project, phases: values.phases };
     } catch (error) {
       if ((error as { code?: number }).code === 11000) throw new HttpError(409, "A project with that slug already exists");
       throw error;
@@ -359,6 +573,7 @@ export const projectsService = {
       if (!project) throw new HttpError(404, "Project not found");
       const sessionOpts = session ? { session } : {};
       await Promise.all([
+        projectRepository.deleteAllPhaseContents(project._id, session),
         progressRepository.deleteProjectData(project._id, session),
         feedbackRepository.deleteProjectFeedback(project._id, session),
         User.updateMany({ savedProjects: slug }, { $pull: { savedProjects: slug } }, sessionOpts),
@@ -367,6 +582,7 @@ export const projectsService = {
     });
 
     await Promise.all([invalidateProjectCache(slug), invalidateStatsCache()]);
+    enqueueProjectRevalidation(slug);
     return deletedProject;
   },
 };

@@ -14,7 +14,7 @@ export const getPublicStats = asyncHandler(async (_req, res) => {
     async () => {
       const [totalUsers, totalProjects, totalEnrollments, completedEnrollments] = await Promise.all([
         User.countDocuments(),
-        Project.countDocuments(),
+        Project.countDocuments({ isPublished: true }),
         UserProjectEnrollment.countDocuments(),
         UserProjectEnrollment.countDocuments({ completedAt: { $ne: null } }),
       ]);
@@ -53,6 +53,15 @@ export const getProject = asyncHandler(async (req, res) => {
   res.json({ project });
 });
 
+export const getProjectPhaseContent = asyncHandler(async (req, res) => {
+  const content = await projectsService.getPhaseContent(
+    String(req.params.slug),
+    String(req.params.phaseId)
+  );
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  res.json({ phaseId: String(req.params.phaseId), content });
+});
+
 export const enrollProject = asyncHandler(async (req, res) => {
   const enrollment = await projectsService.enroll(req.user!.userId, String(req.params.slug));
   res.json({ enrollment });
@@ -61,6 +70,16 @@ export const enrollProject = asyncHandler(async (req, res) => {
 export const completePhase = asyncHandler(async (req, res) => {
   const progress = await projectsService.completePhase(req.user!.userId, String(req.params.slug), String(req.params.phaseId));
   res.json({ success: true, ...progress });
+});
+
+export const verifyPhase = asyncHandler(async (req, res) => {
+  const result = await projectsService.verifyPhase(
+    req.user!.userId,
+    String(req.params.slug),
+    String(req.params.phaseId),
+    req.body
+  );
+  res.json({ success: true, ...result });
 });
 
 export const uncompletePhase = asyncHandler(async (req, res) => {
@@ -146,8 +165,8 @@ export const toggleSaveProject = asyncHandler(async (req, res) => {
   const { slug } = req.params;
   const cleanSlug = String(slug).trim().toLowerCase();
 
-  // Validate that project actually exists before saving
-  const projectExists = await Project.exists({ slug: cleanSlug });
+  // Validate that project actually exists and is published before saving
+  const projectExists = await Project.exists({ slug: cleanSlug, isPublished: true });
   if (!projectExists) {
     throw new HttpError(404, "Project not found");
   }
@@ -187,7 +206,7 @@ export const getMySavedProjects = asyncHandler(async (req, res) => {
     return;
   }
 
-  const projects = await Project.find({ slug: { $in: savedSlugs } })
+  const projects = await Project.find({ slug: { $in: savedSlugs }, isPublished: true })
     .select("title slug track difficulty estimatedHours techStack tagline category")
     .lean();
 

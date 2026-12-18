@@ -1,4 +1,5 @@
 import { getRedisClient } from "../config/redis";
+import { metricsService } from "./metrics.service";
 
 const DEFAULT_CACHE_TTL_SECONDS = 300;
 const L1_MAX_TTL_SECONDS = 20;
@@ -10,6 +11,8 @@ const REVIEWS_GLOBAL_KEY = "buildscape:v2:reviews:global";
 const STATS_PUBLIC_KEY = "buildscape:v2:stats:public";
 const projectDetailKey = (slug: string) => `buildscape:v1:projects:slug:${slug}`;
 const projectMetaKey = (slug: string) => `buildscape:v1:projects:meta:${slug}`;
+const phaseContentKey = (slug: string, phaseId: string) =>
+  `buildscape:v1:projects:phase:${slug}:${phaseId}`;
 
 interface L1Entry {
   value: unknown;
@@ -54,7 +57,10 @@ export async function cacheAside<T>(
   ttlSeconds = DEFAULT_CACHE_TTL_SECONDS
 ): Promise<T> {
   const l1Hit = getL1<T>(key);
-  if (l1Hit !== undefined) return l1Hit;
+  if (l1Hit !== undefined) {
+    metricsService.recordCacheHit("l1");
+    return l1Hit;
+  }
 
   const redis = getRedisClient();
   const existingLoad = inFlightLoads.get(key) as Promise<T> | undefined;
@@ -65,6 +71,7 @@ export async function cacheAside<T>(
       try {
         const cached = await redis.get<T>(key);
         if (cached !== null && cached !== undefined) {
+          metricsService.recordCacheHit("l2");
           setL1(key, cached, ttlSeconds);
           return cached;
         }
@@ -73,6 +80,7 @@ export async function cacheAside<T>(
       }
     }
 
+    metricsService.recordCacheMiss();
     const value = await load();
     setL1(key, value, ttlSeconds);
     if (redis) {
@@ -102,11 +110,28 @@ export async function invalidateProjectCache(...slugs: string[]): Promise<void> 
     ...cleanSlugs.map(projectMetaKey),
   ];
   deleteL1(...keys);
+  for (const cachedKey of Array.from(l1Cache.keys())) {
+    if (cleanSlugs.some((slug) => cachedKey.startsWith(`buildscape:v1:projects:phase:${slug}:`))) {
+      l1Cache.delete(cachedKey);
+    }
+  }
 
   const redis = getRedisClient();
   if (!redis) return;
   try {
-    await redis.del(...keys);
+    const phaseKeysToDelete: string[] = [];
+    for (const slug of cleanSlugs) {
+      let cursor = 0;
+      do {
+        const [nextCursor, matched] = await redis.scan(cursor, {
+          match: `buildscape:v1:projects:phase:${slug}:*`,
+          count: 100,
+        });
+        if (Array.isArray(matched)) phaseKeysToDelete.push(...matched);
+        cursor = Number(nextCursor) || 0;
+      } while (cursor !== 0);
+    }
+    await redis.del(...keys, ...phaseKeysToDelete);
   } catch (error) {
     console.warn("Upstash project cache invalidation failed:", error);
   }
@@ -150,6 +175,7 @@ export const projectCacheKeys = {
   counts: PROJECT_COUNTS_KEY,
   detail: projectDetailKey,
   meta: projectMetaKey,
+  phaseContent: phaseContentKey,
 };
 
 export const cacheKeys = {
@@ -157,6 +183,7 @@ export const cacheKeys = {
   projectCounts: PROJECT_COUNTS_KEY,
   projectDetail: projectDetailKey,
   projectMeta: projectMetaKey,
+  phaseContent: phaseContentKey,
   reviewsGlobal: REVIEWS_GLOBAL_KEY,
   statsPublic: STATS_PUBLIC_KEY,
 };

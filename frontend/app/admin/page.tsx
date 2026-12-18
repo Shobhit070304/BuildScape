@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import dynamic from "next/dynamic";
 import {
   ArrowDown,
@@ -19,11 +18,13 @@ import {
   Flag,
   ShieldCheck,
   ShieldAlert,
-  Search,
   ExternalLink,
   BarChart3,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
+import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
+import { AdminDiscussionsTab } from "@/components/admin/AdminDiscussionsTab";
+import { AdminUsersTab } from "@/components/admin/AdminUsersTab";
 import { useAuth } from "@/context/AuthContext";
 import {
   api,
@@ -31,6 +32,7 @@ import {
   type ProjectPayload,
   type AdminUserItem,
   type AdminDiscussionItem,
+  type AdminMetricsResponse,
 } from "@/lib/api";
 import { normalizeDifficulty } from "@/lib/projects";
 
@@ -60,6 +62,7 @@ const emptyProject = (): ProjectDraft => ({
   description: "",
   category: "Backend",
   deliverable: "",
+  isPublished: true,
   prerequisites: [],
   whatYouWillLearn: [],
   track: "",
@@ -81,6 +84,7 @@ function asDraft(project: ApiProject): ProjectDraft {
     description: project.description ?? "",
     category: project.category ?? "Backend",
     deliverable: project.deliverable ?? "",
+    isPublished: project.isPublished ?? false,
     prerequisites: project.prerequisites ?? [],
     whatYouWillLearn: project.whatYouWillLearn ?? [],
     track: project.track,
@@ -113,6 +117,8 @@ export default function AdminPage() {
   } | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [productEvents, setProductEvents] = useState<{ name: string; projectSlug?: string; count: number }[] | null>(null);
+  const [metricsData, setMetricsData] = useState<AdminMetricsResponse | null>(null);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
 
   // Projects State
   const [projects, setProjects] = useState<ApiProject[]>([]);
@@ -151,7 +157,7 @@ export default function AdminPage() {
   const loadProjects = useCallback(async () => {
     setLoadingProjects(true);
     try {
-      const result = await api.getProjects();
+      const result = await api.getAdminProjects();
       setProjects(result.projects);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load projects");
@@ -184,16 +190,38 @@ export default function AdminPage() {
     }
   }, [userSearch]);
 
+  const loadMetrics = useCallback(async () => {
+    try {
+      const res = await api.getAdminMetrics();
+      setMetricsData(res);
+    } catch (err) {
+      console.error("Failed to load admin metrics:", err);
+    }
+  }, []);
+
+  const handleRetryJob = async (jobId: string) => {
+    setRetryingJobId(jobId);
+    try {
+      await api.retryAdminJob(jobId);
+      await loadMetrics();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retry job");
+    } finally {
+      setRetryingJobId(null);
+    }
+  };
+
   useEffect(() => {
     if (!authLoading && user?.role === "admin") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void loadOverview();
       void loadProjects();
+      void loadMetrics();
       void api.getAdminAnalytics().then((result) => setProductEvents(result.events)).catch((err) => {
         console.error("Failed to load product analytics:", err);
       });
     }
-  }, [authLoading, user, loadOverview, loadProjects]);
+  }, [authLoading, user, loadOverview, loadProjects, loadMetrics]);
 
   useEffect(() => {
     if (activeTab === "discussions") {
@@ -219,7 +247,7 @@ export default function AdminPage() {
     setError(null);
     setMessage(null);
     try {
-      const result = await api.getProject(slug);
+      const result = await api.getAdminProject(slug);
       setDraft(asDraft(result.project));
       setEditingSlug(slug);
       setPreviewPhase(null);
@@ -572,41 +600,14 @@ export default function AdminPage() {
 
         {/* ──────────────── TAB 1: OVERVIEW & HEALTH ──────────────── */}
         {activeTab === "overview" && (
-          <div className="mt-6 space-y-6">
-            <div className="rounded-2xl border border-white/[0.08] bg-[#0A0A0E] p-6">
-              <h2 className="text-base font-semibold text-white mb-2">Quick Navigation Shortcuts</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
-                <button
-                  type="button"
-                  onClick={() => { setActiveTab("projects"); startNew(); }}
-                  className="rounded-xl border border-white/10 bg-white/[0.02] p-4 text-left hover:border-white/20 hover:bg-white/[0.05] transition-all cursor-pointer"
-                >
-                  <Plus className="h-5 w-5 text-indigo-400 mb-2" />
-                  <h3 className="text-xs font-semibold text-white">Create New Project</h3>
-                  <p className="text-[11px] text-neutral-400 mt-1">Author a new project curriculum with structured phases.</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("discussions")}
-                  className="rounded-xl border border-white/10 bg-white/[0.02] p-4 text-left hover:border-white/20 hover:bg-white/[0.05] transition-all cursor-pointer"
-                >
-                  <MessageSquare className="h-5 w-5 text-purple-400 mb-2" />
-                  <h3 className="text-xs font-semibold text-white">Moderate Community</h3>
-                  <p className="text-[11px] text-neutral-400 mt-1">Review live threads, solve issues, and remove spam.</p>
-                </button>
-
-                <Link
-                  href="/admin/issues"
-                  className="rounded-xl border border-white/10 bg-white/[0.02] p-4 text-left hover:border-white/20 hover:bg-white/[0.05] transition-all"
-                >
-                  <Flag className="h-5 w-5 text-amber-400 mb-2" />
-                  <h3 className="text-xs font-semibold text-white">Inspect Curriculum Issues</h3>
-                  <p className="text-[11px] text-neutral-400 mt-1">Review feedback on broken links or unclear code.</p>
-                </Link>
-              </div>
-            </div>
-          </div>
+          <AdminOverviewTab
+            metricsData={metricsData}
+            retryingJobId={retryingJobId}
+            onRefreshMetrics={loadMetrics}
+            onRetryJob={handleRetryJob}
+            onCreateProject={() => { setActiveTab("projects"); startNew(); }}
+            onOpenDiscussions={() => setActiveTab("discussions")}
+          />
         )}
 
         {/* ──────────────── TAB 2: PROJECTS & CURRICULUM ──────────────── */}
@@ -646,7 +647,14 @@ export default function AdminPage() {
                         onClick={() => void editProject(p.slug)}
                         className="text-left flex-1 min-w-0 cursor-pointer mr-2"
                       >
-                        <h4 className="text-xs font-semibold text-white truncate">{p.title}</h4>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-xs font-semibold text-white truncate">{p.title}</h4>
+                          {p.isPublished === false && (
+                            <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-300 border border-amber-500/30">
+                              Draft
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[10px] text-neutral-400 font-mono truncate">{p.slug}</p>
                       </button>
 
@@ -677,11 +685,22 @@ export default function AdminPage() {
 
             {/* Project Edit / Create Form */}
             <div className="lg:col-span-8 rounded-2xl border border-white/[0.08] bg-[#0A0A0E] p-6">
-              <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] mb-5">
+                <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] mb-5">
                 <h2 className="text-base font-semibold text-white">{heading}</h2>
-                {editingSlug && (
-                  <span className="text-xs font-mono text-neutral-400">Editing: {editingSlug}</span>
-                )}
+                <div className="flex items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.isPublished)}
+                      onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })}
+                      className="rounded border-white/20 bg-white/[0.04]"
+                    />
+                    <span>Published publicly</span>
+                  </label>
+                  {editingSlug && (
+                    <span className="text-xs font-mono text-neutral-400">Editing: {editingSlug}</span>
+                  )}
+                </div>
               </div>
 
               {message && (
@@ -940,167 +959,26 @@ export default function AdminPage() {
 
         {/* ──────────────── TAB 3: DISCUSSIONS MODERATION ──────────────── */}
         {activeTab === "discussions" && (
-          <div className="mt-6 rounded-2xl border border-white/[0.08] bg-[#0A0A0E] p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-white/[0.08] mb-4">
-              <div>
-                <h2 className="text-base font-semibold text-white">Community Discussions Moderation</h2>
-                <p className="text-xs text-neutral-400">Review discussions, investigate spam, and remove violating posts.</p>
-              </div>
-
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-neutral-500" />
-                <input
-                  type="text"
-                  value={discussionSearch}
-                  onChange={(e) => setDiscussionSearch(e.target.value)}
-                  placeholder="Filter discussions..."
-                  className="w-full rounded-lg border border-white/10 bg-white/[0.03] pl-8 pr-3 py-1.5 text-xs text-white"
-                />
-              </div>
-            </div>
-
-            {loadingDiscussions ? (
-              <div className="flex justify-center py-16">
-                <Loader2 className="h-6 w-6 animate-spin text-neutral-400" />
-              </div>
-            ) : adminDiscussions.length === 0 ? (
-              <div className="text-center py-12 text-xs text-neutral-400">No discussions match your filter.</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-white/[0.08] text-neutral-400 font-mono text-[11px]">
-                    <tr>
-                      <th className="py-2.5 px-3">Title & Category</th>
-                      <th className="py-2.5 px-3">Author</th>
-                      <th className="py-2.5 px-3">Upvotes</th>
-                      <th className="py-2.5 px-3">Replies</th>
-                      <th className="py-2.5 px-3">Created</th>
-                      <th className="py-2.5 px-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.04]">
-                    {adminDiscussions.map((d) => (
-                      <tr key={d.id} className="hover:bg-white/[0.02]">
-                        <td className="py-3 px-3">
-                          <Link href={`/discussions/${d.id}`} target="_blank" className="font-semibold text-white hover:underline line-clamp-1">
-                            {d.title}
-                          </Link>
-                          <span className="text-[10px] text-neutral-500 uppercase font-mono">{d.category}</span>
-                        </td>
-                        <td className="py-3 px-3 font-mono text-neutral-300">
-                          @{d.author.username}
-                        </td>
-                        <td className="py-3 px-3 font-mono">{d.upvoteCount}</td>
-                        <td className="py-3 px-3 font-mono">{d.replyCount}</td>
-                        <td className="py-3 px-3 text-neutral-400">{new Date(d.createdAt).toLocaleDateString()}</td>
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteDiscussion(d.id)}
-                            className="p-1 text-neutral-400 hover:text-red-400 cursor-pointer"
-                            title="Delete thread"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          <AdminDiscussionsTab
+            discussions={adminDiscussions}
+            loading={loadingDiscussions}
+            search={discussionSearch}
+            onChangeSearch={setDiscussionSearch}
+            onDelete={handleDeleteDiscussion}
+          />
         )}
 
         {/* ──────────────── TAB 4: USERS MANAGEMENT ──────────────── */}
         {activeTab === "users" && (
-          <div className="mt-6 rounded-2xl border border-white/[0.08] bg-[#0A0A0E] p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-white/[0.08] mb-4">
-              <div>
-                <h2 className="text-base font-semibold text-white">Registered User Accounts</h2>
-                <p className="text-xs text-neutral-400">Search users, view progress enrollments, and toggle admin permissions.</p>
-              </div>
-
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-neutral-500" />
-                <input
-                  type="text"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search name, username, email..."
-                  className="w-full rounded-lg border border-white/10 bg-white/[0.03] pl-8 pr-3 py-1.5 text-xs text-white"
-                />
-              </div>
-            </div>
-
-            {loadingUsers ? (
-              <div className="flex justify-center py-16">
-                <Loader2 className="h-6 w-6 animate-spin text-neutral-400" />
-              </div>
-            ) : adminUsers.length === 0 ? (
-              <div className="text-center py-12 text-xs text-neutral-400">No users found.</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-white/[0.08] text-neutral-400 font-mono text-[11px]">
-                    <tr>
-                      <th className="py-2.5 px-3">User</th>
-                      <th className="py-2.5 px-3">Email</th>
-                      <th className="py-2.5 px-3">Role</th>
-                      <th className="py-2.5 px-3">Enrolled</th>
-                      <th className="py-2.5 px-3">Completed</th>
-                      <th className="py-2.5 px-3">Joined</th>
-                      <th className="py-2.5 px-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.04]">
-                    {adminUsers.map((u) => (
-                      <tr key={u.id} className="hover:bg-white/[0.02]">
-                        <td className="py-3 px-3">
-                          <Link href={`/profile/${u.username}`} target="_blank" className="flex items-center gap-2 hover:underline">
-                            {u.avatar ? (
-                              <Image src={u.avatar} alt={u.name} width={22} height={22} className="rounded-full" />
-                            ) : (
-                              <div className="h-5.5 w-5.5 rounded-full bg-white/10 flex items-center justify-center text-[10px] font-bold">
-                                {u.name.slice(0, 1)}
-                              </div>
-                            )}
-                            <div>
-                              <span className="font-semibold text-white block">{u.name}</span>
-                              <span className="text-[10px] text-neutral-500 font-mono">@{u.username}</span>
-                            </div>
-                          </Link>
-                        </td>
-                        <td className="py-3 px-3 font-mono text-neutral-400">{u.email}</td>
-                        <td className="py-3 px-3">
-                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                            u.role === "admin"
-                              ? "bg-purple-950/40 border border-purple-500/30 text-purple-300"
-                              : "bg-white/[0.04] border border-white/10 text-neutral-300"
-                          }`}>
-                            {u.role.toUpperCase()}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 font-mono">{u.enrolledCount}</td>
-                        <td className="py-3 px-3 font-mono">{u.completedCount}</td>
-                        <td className="py-3 px-3 text-neutral-400">{new Date(u.createdAt).toLocaleDateString()}</td>
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            type="button"
-                            disabled={togglingRole === u.id || u.email === user.email}
-                            onClick={() => void handleToggleUserRole(u.id, u.role)}
-                            className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-neutral-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 cursor-pointer"
-                          >
-                            {togglingRole === u.id ? "Updating..." : u.role === "admin" ? "Demote" : "Make Admin"}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          <AdminUsersTab
+            users={adminUsers}
+            loading={loadingUsers}
+            search={userSearch}
+            currentUserEmail={user.email}
+            togglingRole={togglingRole}
+            onChangeSearch={setUserSearch}
+            onToggleRole={handleToggleUserRole}
+          />
         )}
       </main>
     </div>
